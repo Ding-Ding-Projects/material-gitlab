@@ -182,6 +182,12 @@
       "title": "Deployment",
       "path": "docs/deployment.md",
       "availability": "bundled"
+    },
+    {
+      "id": "ollama-manager",
+      "title": "Local Ollama suite manager",
+      "path": "docs/ollama-manager.md",
+      "availability": "bundled"
     }
   ]
 }

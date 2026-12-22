@@ -172,6 +172,13 @@ const S: Record<string, Entry> = {
   'pref.sound.info': ['Short sounds when a start, stop or file finishes or fails. They stay quiet during quiet hours; every message still shows on screen.', 'Little sounds for wins and fails. Quiet during quiet hours.', '開始、停止或者檔案完成或失敗時有短聲效。安靜時段唔會響；所有訊息照樣顯示。', '成功失敗都有聲，安靜時段唔響。'],
   'pref.sound.volume': ['Volume: {v}%', 'Volume {v}%', '音量：{v}%', '音量 {v}%'],
   'quick.address': ['GitLab has no address yet. Type the name or IP other devices will use, and save it here; it is the same value as Hostname in Settings.', 'No address yet. Set it right here, same as in Settings.', 'GitLab 未有地址。喺度輸入其他裝置用嘅名或者 IP 就儲存到，同設定入面嘅主機名係同一個值。', '未有地址，喺度填就得，同設定一樣。'],
+  'tab.docs': ['Docs', 'Docs', '說明文件', '說明'],
+  'docs.title': ['Documentation', 'Docs', '說明文件', '說明'],
+  'docs.lead': ['Every feature article, bundled into this app. Works with no internet.', 'All the articles, offline.', '所有功能文章都包咗喺呢個 app，冇網都睇得。', '全部文章，離線都得。'],
+  'docs.search': ['Search articles (pattern)', 'Search (pattern)', '搜尋文章（樣式）', '搵文章'],
+  'docs.bad': ['That pattern is not valid; showing every article.', 'Bad pattern; showing all.', '樣式唔啱，顯示全部文章。', '樣式唔啱。'],
+  'docs.none': ['No article matches.', 'Nothing matches.', '冇文章符合。', '冇嘢啱。'],
+  'docs.count': ['{n} of {total} articles', '{n}/{total}', '{total} 篇入面 {n} 篇', '{n}/{total}'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -482,6 +489,7 @@ const ICONS = {
   keep: 'M640-760v280l68 68q6 6 9 13.5t3 15.5v23q0 17-11.5 28.5T680-320H520v223q0 8-3 15.5T508-68l-14 14q-6 6-14 6t-14-6l-14-14q-6-6-9-13.5T440-97v-223H280q-17 0-28.5-11.5T240-360v-23q0-8 3-15.5t9-13.5l68-68v-280q-17 0-28.5-11.5T280-800q0-17 11.5-28.5T320-840h320q17 0 28.5 11.5T680-800q0 17-11.5 28.5T640-760Z',
   push_pin: 'm16 12 2 2v2h-5v6l-1 1-1-1v-6H6v-2l2-2V5H7V3h10v2h-1Z',
   receipt_long: 'M240-80q-50 0-85-35t-35-85v-80q0-17 11.5-28.5T160-320h80v-536q0-7 6-9.5t11 2.5l29 29q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l29-29q5-5 11-2.5t6 9.5v656q0 50-35 85t-85 35H240Zm480-80q17 0 28.5-11.5T760-200v-560H320v440h320q17 0 28.5 11.5T680-280v80q0 17 11.5 28.5T720-160ZM400-680h160q17 0 28.5 11.5T600-640q0 17-11.5 28.5T560-600H400q-17 0-28.5-11.5T360-640q0-17 11.5-28.5T400-680Zm0 120h160q17 0 28.5 11.5T600-520q0 17-11.5 28.5T560-480H400q-17 0-28.5-11.5T360-520q0-17 11.5-28.5T400-560Zm280-40q-17 0-28.5-11.5T640-640q0-17 11.5-28.5T680-680q17 0 28.5 11.5T720-640q0 17-11.5 28.5T680-600Zm0 120q-17 0-28.5-11.5T640-520q0-17 11.5-28.5T680-560q17 0 28.5 11.5T720-520q0 17-11.5 28.5T680-480Z',
+  menu_book: 'M520-278q44-21 88.5-31.5T700-320q36 0 70.5 6t69.5 18v-396q-33-14-68.5-21t-71.5-7q-47 0-93 12t-87 36v394Zm-40 97q-14 0-26.5-3.5T430-194q-39-23-82-34.5T260-240q-42 0-82.5 11T100-198q-21 11-40.5-1T40-234v-482q0-11 5.5-21T62-752q47-23 96.5-35.5T260-800q58 0 113.5 15T480-740q51-30 106.5-45T700-800q52 0 101.5 12.5T898-752q11 5 16.5 15t5.5 21v482q0 23-19.5 35t-40.5 1q-37-20-77.5-31T700-240q-45 0-88 11.5T530-194q-11 6-23.5 9.5T480-181Zm80-428q0-9 6.5-18.5T581-640q29-10 58-15t61-5q20 0 39.5 2.5T778-651q9 2 15.5 10t6.5 18q0 17-11 25t-28 4q-14-3-29.5-4.5T700-600q-26 0-51 5t-48 13q-18 7-29.5-1T560-609Zm0 220q0-9 6.5-18.5T581-420q29-10 58-15t61-5q20 0 39.5 2.5T778-431q9 2 15.5 10t6.5 18q0 17-11 25t-28 4q-14-3-29.5-4.5T700-380q-26 0-51 4.5T601-363q-18 7-29.5-.5T560-389Zm0-110q0-9 6.5-18.5T581-530q29-10 58-15t61-5q20 0 39.5 2.5T778-541q9 2 15.5 10t6.5 18q0 17-11 25t-28 4q-14-3-29.5-4.5T700-490q-26 0-51 5t-48 13q-18 7-29.5-1T560-499Z',
   remove: 'M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z',
   rocket_launch: 'M245-474q26-66 62.5-127T390-716l-52-11q-20-4-39 2t-33 20L140-579q-15 15-11.5 36t23.5 29l93 40Zm588-390q-106-5-201.5 41T461-702q-48 48-84.5 104T313-480q-5 13-5 26.5t10 23.5l125 125q10 10 23.5 10t26.5-5q62-27 118-63.5T715-448q75-75 121-170.5T877-820q0-8-4-16t-10-14q-6-6-14-10t-16-4ZM579-566q-23-23-23-56.5t23-56.5q23-23 56.5-23t56.5 23q23 23 23 56.5T692-566q-23 23-56.5 23T579-566Zm-92 334 40 93q8 20 29 24t36-11l126-126q14-14 20-33.5t2-39.5l-10-52q-55 46-115.5 82.5T487-232Zm-325-86q35-35 85-35.5t85 34.5q35 35 35 85t-35 85q-48 48-113.5 57T87-74q9-66 18.5-131.5T162-318Z',
   search: 'M380-320q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l224 224q11 11 11 28t-11 28q-11 11-28 11t-28-11L532-372q-30 24-69 38t-83 14Zm0-80q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z',
@@ -497,6 +505,7 @@ const TABS: TabDef[] = [
   { id: 'logs', group: 'host', icon: ICONS.receipt_long, render: renderLogs },
   { id: 'confusion', group: 'host', icon: ICONS.help, render: renderConfusion },
   { id: 'settings', group: 'app', icon: ICONS.tune, render: renderSettingsArea },
+  { id: 'docs', group: 'app', icon: ICONS.menu_book, render: renderDocs },
   { id: 'faq', group: 'app', icon: ICONS.help, render: renderFaq },
   { id: 'changelog', group: 'app', icon: ICONS.history, render: renderChangelog },
 ];
@@ -1820,6 +1829,41 @@ function renderSettingsArea(): HTMLElement {
     }, t(key))));
   page.prepend(pills);
   return page;
+}
+
+// ---- Offline documentation (site/docs bundled at build time) -------------------------------
+type Doc = { id: string; title: string; file: string; body: string };
+const DOCS: Doc[] = (window as unknown as { MATERIAL_DOCS?: Doc[] }).MATERIAL_DOCS ?? [];
+const MD = (window as unknown as { MaterialMarkdown?: { markdownToHtml: (m: string) => string; articleHasOwnTitle: (m: string) => boolean } }).MaterialMarkdown;
+let docQuery = '';
+let docOpen = DOCS[0]?.id ?? '';
+function renderDocs(): HTMLElement {
+  let rx: RegExp | null = null;
+  let bad = false;
+  if (docQuery) { try { rx = new RegExp(docQuery, 'i'); } catch { bad = true; } }
+  const shown = rx ? DOCS.filter((d) => rx!.test(d.title) || rx!.test(d.body)) : DOCS;
+  const current = DOCS.find((d) => d.id === docOpen) ?? shown[0];
+  const article = h('article', { class: 'doc-article', id: 'doc-article' });
+  if (current && MD) {
+    article.innerHTML = (MD.articleHasOwnTitle(current.body) ? '' : `<h2>${current.title.replace(/[&<>]/g, '')}</h2>`) + MD.markdownToHtml(current.body);
+    // Links to other articles open inside the app; web links open in the browser.
+    article.querySelectorAll('a').forEach((a) => {
+      const href = a.getAttribute('href') || '';
+      const target = DOCS.find((d) => href.replace(/^(\.\/|docs\/)/, '').split('#')[0] === d.file);
+      a.addEventListener('click', (e) => { e.preventDefault(); if (target) { docOpen = target.id; render(); } else if (/^https?:/.test(href)) void host.openExternal(href); });
+    });
+  }
+  return h('section', { class: 'page page--wide', 'aria-labelledby': 'docs-title' },
+    h('h1', { id: 'docs-title' }, t('docs.title')),
+    h('p', { class: 'lead' }, t('docs.lead')),
+    h('div', { class: 'docs' },
+      h('nav', { class: 'docs__list', 'aria-label': t('docs.title') },
+        h('input', { type: 'search', id: 'docs-search', 'aria-label': t('docs.search'), placeholder: t('docs.search'), value: docQuery,
+          oninput: (e: Event) => { docQuery = (e.target as HTMLInputElement).value; render(); const el = $('#docs-search') as HTMLInputElement; el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }),
+        bad ? h('p', { class: 'error', role: 'alert' }, t('docs.bad')) : null,
+        h('p', { class: 'muted small', role: 'status' }, t('docs.count', { n: shown.length, total: DOCS.length })),
+        shown.length ? h('ul', {}, ...shown.map((d, i) => h('li', { style: `--i:${i}` }, h('button', { type: 'button', class: `docs__item${current?.id === d.id ? ' docs__item--on' : ''}`, 'aria-current': current?.id === d.id ? 'page' : undefined, onclick: () => { docOpen = d.id; render(); } }, d.title)))) : h('p', { class: 'muted' }, t('docs.none'))),
+      article));
 }
 
 // ---- Frequently asked questions (shared with the site and GitLab Instant) -------------------

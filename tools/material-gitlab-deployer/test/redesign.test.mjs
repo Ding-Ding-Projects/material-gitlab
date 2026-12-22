@@ -146,3 +146,17 @@ test('quick add: the missing address can be saved right on Overview, same value 
   assert.match(src, /renderQuickAddress\(\),/);
   assert.match(src, /host\.writeSettings\(\{ \.\.\.current, hostname: quickHost\.trim\(\) \}\)/);
 });
+
+test('offline docs: every site article is bundled with the shared renderer, searchable by pattern', async () => {
+  const built = await readFile(new URL('../dist/renderer/docs.js', import.meta.url), 'utf8');
+  const { readdir } = await import('node:fs/promises');
+  const articles = (await readdir(new URL('../../../site/docs/', import.meta.url))).filter((f) => f.endsWith('.md'));
+  assert.ok(articles.length > 20);
+  for (const f of articles) assert.ok(built.includes(`"file":"${f}"`), f);
+  assert.match(built, /window\.MaterialMarkdown = \{ markdownToHtml, articleHasOwnTitle, escapeHtml \};/);
+  const src = await app();
+  assert.match(src, /\{ id: 'docs', group: 'app', icon: ICONS\.menu_book, render: renderDocs \}/);
+  assert.match(src, /new RegExp\(docQuery, 'i'\)/);
+  const html = await readFile(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
+  assert.ok(html.indexOf('docs.js') < html.indexOf('app.js'));
+});

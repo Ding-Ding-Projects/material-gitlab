@@ -484,3 +484,14 @@ h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.02em; font-stretch:
 @keyframes party-out { to { opacity: 0; transform: scale(1.08); } }
 @media (prefers-reduced-motion: reduce) { .vocab-party, .vocab-party__headline, .vocab-party--out { animation-name: party-in; } }
 :root[data-motion="reduce"] .vocab-party, :root[data-motion="reduce"] .vocab-party__headline { animation-name: party-in; }
+
+/* Offline documentation: article list with search beside the open article. */
+.docs { display: grid; grid-template-columns: minmax(200px, 280px) 1fr; gap: 24px; align-items: start; }
+.docs__list ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow: auto; }
+.docs__list li { animation: rise .4s cubic-bezier(.05,.7,.1,1) both; animation-delay: calc(var(--i, 0) * 20ms); }
+.docs__item { width: 100%; text-align: left; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.docs__item:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.docs__item--on { background: var(--secondary-container); color: var(--on-secondary-container, inherit); font-weight: 600; }
+.doc-article { padding: 24px 28px; border-radius: 28px; background: var(--surface-container, var(--surface-high)); line-height: 1.6; animation: rise .5s cubic-bezier(.05,.7,.1,1) both; }
+.doc-article code { padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, currentColor 10%, transparent); }
+@media (max-width: 900px) { .docs { grid-template-columns: 1fr; } }

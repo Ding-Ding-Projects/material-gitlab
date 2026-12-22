@@ -14,3 +14,20 @@ await Promise.all(
 // Written as a script (allowed by the page's script-src 'self') because file:// fetches are unreliable.
 const faq = await readFile(resolve(root, '../../site/data/faq.json'), 'utf8');
 await writeFile(resolve(root, 'dist/renderer/faq.js'), `window.MATERIAL_FAQ = ${JSON.stringify(JSON.parse(faq).items)};\n`);
+
+// Offline documentation: every article in site/docs, bundled at build time with the site's one
+// shared Markdown renderer. The build fails when an article file is missing from the bundle.
+const siteRoot = resolve(root, '../../site');
+const manifest = JSON.parse(await readFile(resolve(siteRoot, 'data/docs-manifest.json'), 'utf8'));
+const { readdir } = await import('node:fs/promises');
+const onDisk = (await readdir(resolve(siteRoot, 'docs'))).filter((f) => f.endsWith('.md')).sort();
+const listed = new Set(manifest.documents.map((d) => d.path.replace(/^docs\//, '')));
+const missing = onDisk.filter((f) => !listed.has(f));
+if (missing.length) throw new Error(`Offline docs: these articles are not in site/data/docs-manifest.json: ${missing.join(', ')}`);
+const docs = [];
+for (const d of manifest.documents) {
+  docs.push({ id: d.id, title: d.title, file: d.path.replace(/^docs\//, ''), body: await readFile(resolve(siteRoot, d.path), 'utf8') });
+}
+const renderer = (await readFile(resolve(siteRoot, 'src/markdown.js'), 'utf8')).replace(/^export /gm, '');
+await writeFile(resolve(root, 'dist/renderer/docs.js'),
+  `window.MATERIAL_DOCS = ${JSON.stringify(docs)};\n(() => {\n${renderer}\nwindow.MaterialMarkdown = { markdownToHtml, articleHasOwnTitle, escapeHtml };\n})();\n`);
