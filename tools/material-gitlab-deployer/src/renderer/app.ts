@@ -11,6 +11,7 @@ interface HostApi {
   openWorkDir(): Promise<string>;
   exportLog(text: string): Promise<boolean>;
   checkUpdate(): Promise<UpdateState>;
+  building(): Promise<Building>;
   restartToUpdate(): Promise<boolean>;
   windowControl(what: 'minimize' | 'maximize' | 'close'): void;
   onOutput(cb: (p: unknown) => void): () => void;
@@ -20,6 +21,9 @@ interface HostApi {
 }
 type Action = 'start' | 'stop' | 'health' | 'status' | 'logs';
 type HostSettings = { hostname: string; httpPort: number; sshPort: number; memoryGb: number; cpus: number };
+type StepState = 'waiting' | 'running' | 'done' | 'failed' | 'skipped';
+type BuildJob = { name: string; state: StepState; url: string; steps: Array<{ name: string; state: StepState; url: string }>; done: number; total: number };
+type Building = { state: 'none' } | { state: 'unknown'; reason: string } | { state: 'building'; run: number; sha: string; title: string; startedAt: string; url: string; estimateMinutes: number | null; jobs: BuildJob[]; done: number; total: number; failedAt: string | null };
 type UpdateState = { state: 'idle' | 'checking' | 'current' | 'unavailable' | 'ready'; version?: string; detail?: string };
 type AppInfo = { version: string; platform: string; workDir: string; hasEnv: boolean; running: Action | null; update: UpdateState };
 type Health = { docker: string; container: string; address: string | null };
@@ -134,6 +138,19 @@ const S: Record<string, Entry> = {
   'mess.off': ['Turn off', 'Turn off', '關閉', '閂咗佢'],
   'pref.mess': ['Clean-up reminder every 3 hours', 'Clean-up nudge every 3h', '每 3 小時提你執嘢', '每 3 個鐘提你執嘢'],
   'pref.mess.quiet': ['Quiet hours (no reminder)', 'Quiet hours', '安靜時段（唔提）', '安靜時段'],
+  'soon.title': ['Update coming soon', 'Update coming soon', '更新就快嚟', '更新就嚟'],
+  'soon.lead': ['Build {run} is being made. It is offered here once it is published; nothing installs by itself.', 'Build {run} is cooking. You get the offer once it ships; nothing installs on its own.', '第 {run} 版建置緊。發佈之後先會喺度提你，唔會自己安裝。', '第 {run} 版整緊，出咗先提你，唔會自己裝。'],
+  'soon.started': ['Started {time} · {elapsed} min so far', 'Started {time} · {elapsed} min in', '{time} 開始 · 已經 {elapsed} 分鐘', '{time} 開始 · {elapsed} 分鐘'],
+  'soon.estimate': ['Estimate: about {min} min in total, from recent builds', 'Usually about {min} min', '估計：根據最近幾次，大約 {min} 分鐘', '通常大約 {min} 分鐘'],
+  'soon.noEstimate': ['No estimate yet: no recent finished build to go on', 'No estimate yet', '未有估計：最近冇完成嘅建置', '未有估計'],
+  'soon.contains': ['Contains: {title}', 'Contains: {title}', '包括：{title}', '包括：{title}'],
+  'soon.failed': ['This build failed at {step}. Open the log to see the line.', 'Failed at {step}. Open the log.', '呢次建置喺 {step} 失敗。打開紀錄睇吓。', '喺 {step} 爆咗，睇吓紀錄。'],
+  'soon.open': ['Open the build log', 'Open the build log', '打開建置紀錄', '睇建置紀錄'],
+  'soon.step.waiting': ['Waiting', 'Waiting', '等緊', '等緊'],
+  'soon.step.running': ['Running', 'Running', '進行中', '做緊'],
+  'soon.step.done': ['Done', 'Done', '完成', '搞掂'],
+  'soon.step.failed': ['Failed', 'Failed', '失敗', '爆咗'],
+  'soon.step.skipped': ['Skipped', 'Skipped', '略過', '跳過'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -411,6 +428,7 @@ const state = {
   setupRan: false,
   startedAt: Date.now(),
   update: { state: 'idle' } as UpdateState,
+  building: { state: 'none' } as Building,
   maximized: false,
   appearanceUndo: [] as Array<Pick<Prefs, 'theme' | 'density' | 'seed' | 'fontScale'>>,
 };
@@ -841,6 +859,35 @@ function nextStep(): string {
   return t('next.open');
 }
 
+// ---- Update coming soon --------------------------------------------------------------------
+function hhmm(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+function renderComingSoon(): HTMLElement | null {
+  const b = state.building;
+  if (b.state !== 'building' || state.update.state === 'ready') return null;
+  const elapsed = Math.max(0, Math.round((Date.now() - Date.parse(b.startedAt)) / 60000));
+  const pct = b.total ? Math.round((b.done / b.total) * 100) : 0;
+  return h('section', { class: 'field soon', id: 'update-coming-soon', 'aria-labelledby': 'soon-title' },
+    h('div', { class: 'field__head' }, h('h2', { id: 'soon-title' }, t('soon.title')), h('span', { class: 'chip' }, `#${b.run}`)),
+    h('p', {}, t('soon.lead', { run: b.run })),
+    h('div', { class: 'soon__bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct, 'aria-label': t('soon.title') }, h('span', { style: `width:${pct}%` })),
+    h('p', { class: 'muted small' }, t('soon.started', { time: hhmm(b.startedAt), elapsed }), ' · ', b.estimateMinutes ? t('soon.estimate', { min: b.estimateMinutes }) : t('soon.noEstimate')),
+    b.title ? h('p', { class: 'muted small' }, t('soon.contains', { title: b.title })) : null,
+    b.failedAt ? h('p', { class: 'note note--bad', role: 'alert' }, t('soon.failed', { step: b.failedAt })) : null,
+    ...b.jobs.map((job) => h('details', { class: `soon__job soon--${job.state}`, open: job.state === 'running' || job.state === 'failed' },
+      h('summary', {}, h('span', { class: 'soon__dot' }), job.name, h('span', { class: 'muted small' }, ` ${job.done}/${job.total} · ${t(`soon.step.${job.state}`)}`)),
+      h('ol', { class: 'soon__steps' }, ...job.steps.map((step) => h('li', { class: `soon--${step.state}` },
+        h('span', { class: 'soon__dot' }), h('span', {}, step.name), h('span', { class: 'chip' }, t(`soon.step.${step.state}`)),
+        step.state === 'failed' || step.state === 'running' ? h('button', { type: 'button', class: 'text-btn', onclick: () => host.openExternal(step.url) }, t('soon.open')) : null))))),
+    h('button', { type: 'button', class: 'tonal-btn', onclick: () => host.openExternal(b.url) }, t('soon.open')));
+}
+async function pollBuilding(): Promise<void> {
+  try { state.building = await host.building(); } catch { state.building = { state: 'unknown', reason: 'ipc' }; }
+  if (prefs.tabs.active === 'overview') render();
+}
+
 function renderOverview(): HTMLElement {
   const health = state.health;
   const isWin = state.info?.platform === 'win32';
@@ -864,6 +911,7 @@ function renderOverview(): HTMLElement {
       stat('ov.container', health ? health.container : t('ov.unknown'), containerTone),
       stat('ov.address', address || t('ov.noAddress'), address ? 'ok' : 'idle'),
     ),
+    renderComingSoon(),
     !prefs.setup.done ? renderConsent() : null,
     h(
       'div',
@@ -1659,6 +1707,8 @@ setInterval(() => {
 // The clean-up reminder's first 3 hours start at first launch, then it checks every minute.
 if (!prefs.mess.lastAt) { prefs.mess.lastAt = Date.now(); save(); }
 setInterval(checkMess, 60 * 1000);
+setTimeout(() => void pollBuilding(), 3000);
+setInterval(() => void pollBuilding(), 2 * 60 * 1000);
 setTimeout(checkMess, 5000);
 
 reconcileTabs();

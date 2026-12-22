@@ -452,3 +452,17 @@ h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.02em; font-stretch:
 /* Clean-up reminder: a small tonal note beside the update banner; never takes focus. */
 .update.mess { background: var(--tertiary-container); color: var(--on-tertiary-container, inherit); }
 .mess__text { flex: 1; }
+
+/* Update coming soon: whole-run bar, then each job and step with its own state chip. */
+.soon { animation: rise .5s cubic-bezier(.05,.7,.1,1) both; }
+.soon__bar { height: 10px; border-radius: 999px; background: var(--surface-top, #3d3230); overflow: hidden; margin: 12px 0; }
+.soon__bar span { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .6s cubic-bezier(.2,0,0,1); }
+.soon__job { margin-top: 8px; }
+.soon__job summary { cursor: pointer; display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.soon__steps { list-style: none; margin: 8px 0 0; padding: 0 0 0 20px; display: grid; gap: 6px; }
+.soon__steps li { display: flex; align-items: center; gap: 10px; }
+.soon__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--outline, #888); flex: none; }
+.soon--done > .soon__dot, .soon--done > summary .soon__dot { background: var(--primary); }
+.soon--running > .soon__dot, .soon--running > summary .soon__dot { background: var(--tertiary, #e0c38c); animation: pulse 1.2s ease-in-out infinite; }
+.soon--failed > .soon__dot, .soon--failed > summary .soon__dot { background: var(--error, #ffb4ab); }
+@keyframes pulse { 50% { transform: scale(1.6); opacity: .5; } }

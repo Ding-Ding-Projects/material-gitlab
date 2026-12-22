@@ -12,6 +12,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { HOST_ACTIONS, isHostAction, parseHealth, safeExternalUrl, type HostAction } from './core/actions';
 import { readSettings, validateSettings, writeSettings } from './core/envFile';
 import { isNewer, parseReleases, versionOf } from './core/releases';
+import { RUNS_API, jobsApi, pickBuilding, summarize, type Building } from './core/building';
 
 const RELEASES_API = 'https://api.github.com/repos/Ding-Ding-Projects/material-gitlab/releases?per_page=30';
 const RELEASE_PREFIX = 'material-gitlab-deployer-';
@@ -183,6 +184,21 @@ async function checkForUpdate(window: BrowserWindow | null): Promise<UpdateState
   }
 }
 
+// ---- Update coming soon --------------------------------------------------------------------
+// Public GitHub Actions data for the Windows release workflow; nothing is downloaded or installed.
+async function checkBuilding(): Promise<Building> {
+  try {
+    const runs = JSON.parse((await fetchBuffer(RUNS_API, 15000)).toString('utf8')).workflow_runs ?? [];
+    // Any run still going is newer than the installed build, which came from a finished run.
+    const live = pickBuilding(runs, '');
+    if (!live) return { state: 'none' };
+    const jobs = JSON.parse((await fetchBuffer(jobsApi(live.id), 15000)).toString('utf8')).jobs ?? [];
+    return summarize(live, jobs, runs);
+  } catch {
+    return { state: 'unknown', reason: 'network' };
+  }
+}
+
 // ---- Window --------------------------------------------------------------------------------
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -287,6 +303,7 @@ function registerIpc(getWindow: () => BrowserWindow | null): void {
   });
 
   ipcMain.handle('update:check', () => checkForUpdate(getWindow()));
+  ipcMain.handle('update:building', () => checkBuilding());
   ipcMain.handle('update:restart', () => {
     if (updateState.state !== 'ready' || !app.isPackaged) return false;
     const updateExe = resolve(dirname(process.execPath), '..', 'Update.exe');

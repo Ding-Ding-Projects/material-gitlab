@@ -80,3 +80,30 @@ test('Squirrel RELEASES index parsing and version comparison', () => {
   assert.equal(isNewer('0.2.0', '0.2.0'), false);
   assert.equal(isNewer('0.1.9', '0.2.0'), false);
 });
+
+test('update coming soon: picks the live run and summarizes jobs and steps safely', () => {
+  const { pickBuilding, summarize, stepState, estimateMinutes } = require('../dist/core/building.js');
+  const runs = [
+    { id: 9, run_number: 140, status: 'in_progress', conclusion: null, head_sha: 'abcdef1234567890', created_at: '2026-12-22T20:00:00Z', run_started_at: '2026-12-22T20:00:00Z', updated_at: '2026-12-22T20:05:00Z', html_url: 'https://github.com/Ding-Ding-Projects/material-gitlab/actions/runs/9', display_title: 'Add FAQ' },
+    { id: 8, run_number: 139, status: 'completed', conclusion: 'success', head_sha: '1', created_at: '2026-12-22T19:00:00Z', run_started_at: '2026-12-22T19:00:00Z', updated_at: '2026-12-22T19:20:00Z', html_url: 'x' },
+    { id: 7, run_number: 138, status: 'completed', conclusion: 'success', head_sha: '2', created_at: '2026-12-22T18:00:00Z', run_started_at: '2026-12-22T18:00:00Z', updated_at: '2026-12-22T18:30:00Z', html_url: 'x' },
+  ];
+  assert.equal(pickBuilding(runs, '').id, 9);
+  assert.equal(pickBuilding(runs.slice(1), ''), null);
+  assert.equal(estimateMinutes(runs), 25);
+  assert.equal(stepState('completed', 'failure'), 'failed');
+  assert.equal(stepState('queued', null), 'waiting');
+  const jobs = [{ name: 'Build', status: 'in_progress', conclusion: null, html_url: 'https://github.com/Ding-Ding-Projects/material-gitlab/actions/runs/9/job/1', steps: [
+    { name: 'Checkout', status: 'completed', conclusion: 'success', number: 1 },
+    { name: 'Package', status: 'completed', conclusion: 'failure', number: 2 },
+    { name: 'Publish', status: 'queued', conclusion: null, number: 3 },
+  ] }, { name: 'Evil', status: 'queued', conclusion: null, html_url: 'https://evil.example/', steps: [] }];
+  const b = summarize(runs[0], jobs, runs);
+  assert.equal(b.state, 'building');
+  assert.equal(b.run, 140);
+  assert.equal(b.done, 1);
+  assert.equal(b.total, 3);
+  assert.equal(b.failedAt, 'Build › Package');
+  assert.equal(b.jobs[0].steps[1].url, 'https://github.com/Ding-Ding-Projects/material-gitlab/actions/runs/9/job/1#step:2:1');
+  assert.equal(b.jobs[1].url, 'https://github.com/Ding-Ding-Projects/material-gitlab/actions');
+});

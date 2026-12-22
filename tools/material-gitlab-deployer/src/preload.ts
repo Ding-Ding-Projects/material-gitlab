@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('host', {
   openWorkDir: () => ipcRenderer.invoke('open:workdir'),
   exportLog: (text: string) => ipcRenderer.invoke('logs:export', text),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
+  building: () => ipcRenderer.invoke('update:building'),
   restartToUpdate: () => ipcRenderer.invoke('update:restart'),
   windowControl: (what: string) => ipcRenderer.send('window:control', what),
   onOutput: listen('host:output'),
