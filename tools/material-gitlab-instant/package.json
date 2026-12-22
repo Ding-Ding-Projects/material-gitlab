@@ -39,6 +39,9 @@
       "signAndEditExecutable": false,
       "signExecutable": false
     },
+    "portable": {
+      "artifactName": "Portable.exe"
+    },
     "squirrelWindows": {
       "artifactName": "Setup.exe",
       "msi": false,

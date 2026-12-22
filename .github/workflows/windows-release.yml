@@ -56,7 +56,7 @@ jobs:
           "workflow_started=$startedText" >> $env:GITHUB_OUTPUT
           "workflow_start_ticks=$($start.UtcTicks)" >> $env:GITHUB_OUTPUT
 
-      - name: Build both Windows application installers
+      - name: Build both Windows application installers and portable executables
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -133,7 +133,17 @@ jobs:
             if ($signature.Status -ne 'NotSigned') {
               throw "Code signing is prohibited; $($application.Id) Setup.exe has signature status $($signature.Status)."
             }
-            $contractFiles = @($setup[0], $releaseIndex[0]) + $fullPackage
+            $portablePath = Join-Path (Split-Path -Parent $outputRoot) 'Portable.exe'
+            if (-not (Test-Path -LiteralPath $portablePath -PathType Leaf)) {
+              throw "$($application.Id) must produce a portable Portable.exe beside its Squirrel output; none was found at $portablePath."
+            }
+            $portable = Get-Item -LiteralPath $portablePath
+            if ($portable.Length -le 0) { throw "$($application.Id) produced an empty Portable.exe." }
+            $portableSignature = Get-AuthenticodeSignature -LiteralPath $portable.FullName
+            if ($portableSignature.Status -ne 'NotSigned') {
+              throw "Code signing is prohibited; $($application.Id) Portable.exe has signature status $($portableSignature.Status)."
+            }
+            $contractFiles = @($setup[0], $releaseIndex[0]) + $fullPackage + @($portable)
             foreach ($file in $contractFiles) {
               $publishedAsset = "$($application.Id)-$($file.Name)"
               Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $stage $publishedAsset) -Force
@@ -326,7 +336,7 @@ jobs:
             "",
             "Reproduce locally with: node scripts/release/line_count.mjs --json --revision=$sha",
             "",
-            "Artifacts are unsigned Windows Squirrel.Windows assets. No tests, lint, type checks, or static-analysis jobs run in this workflow."
+            "Artifacts are unsigned Windows assets: a Squirrel.Windows installer (Setup.exe, RELEASES and the full package) and a portable executable (Portable.exe) for each application. No tests, lint, type checks, or static-analysis jobs run in this workflow."
           )
           $notesBody = $notes -join "`n"
           if ($notesBody.Length -gt 120000) {
@@ -362,6 +372,9 @@ jobs:
             $setupAssets = @($assetsForApplication | Where-Object { $_.Asset -eq 'Setup.exe' })
             if ($setupAssets.Count -ne 1 -or -not ($assetsForApplication.Asset -contains 'RELEASES') -or $fullPackages.Count -lt 1) {
               throw "Refusing publication because $application lacks its complete Squirrel asset set."
+            }
+            if (-not ($assetsForApplication.Asset -contains 'Portable.exe')) {
+              throw "Refusing publication because $application lacks its portable executable."
             }
           }
           $assets = Get-ChildItem -LiteralPath $env:RELEASE_ASSET_DIR -Recurse -File | ForEach-Object { $_.FullName }

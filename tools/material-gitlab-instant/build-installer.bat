@@ -21,6 +21,19 @@ if errorlevel 1 (
   popd >nul
   exit /b 1
 )
+echo [gitlab-instant] Packaging an unsigned portable executable
+if exist "%ROOT%installer\Portable.exe" del /f /q "%ROOT%installer\Portable.exe"
+call npx --no-install electron-builder --win portable --publish never
+if errorlevel 1 (
+  echo [gitlab-instant] ERROR: electron-builder portable packaging failed. 1>&2
+  popd >nul
+  exit /b 1
+)
+if not exist "%ROOT%installer\Portable.exe" (
+  echo [gitlab-instant] ERROR: portable packaging produced no installer\Portable.exe. 1>&2
+  popd >nul
+  exit /b 1
+)
 set "ASSET_DIR=%ROOT%installer\squirrel-windows"
 set "SETUP=%ASSET_DIR%\Setup.exe"
 if not exist "%SETUP%" (

@@ -84,7 +84,8 @@ private networks, and opens the instance in your browser. `host.bat status`, `ho
 so each change to `main` produces the `.deb` and container image `host.bat` installs.
 
 **Or use the app.** Install **Material GitLab Host** (`material-gitlab-deployer-Setup.exe` from the
-[latest Windows release](https://github.com/Ding-Ding-Projects/material-gitlab/releases)) and press
+[latest Windows release](https://github.com/Ding-Ding-Projects/material-gitlab/releases), or run
+`material-gitlab-deployer-Portable.exe` from any folder without installing) and press
 **Start GitLab**. It runs the same `host.ps1` from a window with a setup wizard, live logs, a
 validated settings editor and unsigned background updates. See
 [`tools/material-gitlab-deployer/README.md`](tools/material-gitlab-deployer/README.md).
@@ -425,19 +426,19 @@ npm run build      # tsc + asset copy
 npm start           # launch Material GitLab Host
 npm test             # node --test test/*.test.mjs
 build.bat /s
-build-installer.bat /s   # unsigned Squirrel.Windows Setup.exe
+build-installer.bat /s   # unsigned Squirrel.Windows Setup.exe and Portable.exe
 
 cd ../material-gitlab-instant
 npm run build
 npm start
 npm test
 build.bat /s
-build-installer.bat /s   # unsigned Squirrel.Windows Setup.exe
+build-installer.bat /s   # unsigned Squirrel.Windows Setup.exe and Portable.exe
 ```
 
 **Check:** each `build-installer.bat` leaves a `Setup.exe`, a `RELEASES` index, and a full `.nupkg`
 in that package's Squirrel output directory (`dist/squirrel-windows` for the Deployer,
-`installer/squirrel-windows` for Instant), and reports the installer as `NotSigned`. This is exactly
+`installer/squirrel-windows` for Instant), a `Portable.exe` one level above it, and reports the installer as `NotSigned`. This is exactly
 what [`windows-release.yml`](.github/workflows/windows-release.yml) runs on every push to `main`, so
 a local run reproduces the same artifacts CI publishes.
 

@@ -25,6 +25,18 @@ if errorlevel 1 (
   exit /b %errorlevel%
 )
 
+if "%SILENT%"=="0" echo Creating the unsigned portable executable...
+if exist "%CD%\dist\Portable.exe" del /f /q "%CD%\dist\Portable.exe"
+call npm run package:portable
+if errorlevel 1 (
+  echo Portable packaging failed; no installer assets were accepted.
+  exit /b 1
+)
+if not exist "%CD%\dist\Portable.exe" (
+  echo Portable packaging produced no dist\Portable.exe.
+  exit /b 1
+)
+
 set "ASSET_DIR=%CD%\dist\squirrel-windows"
 set "SETUP=%ASSET_DIR%\Setup.exe"
 set "RELEASES=%ASSET_DIR%\RELEASES"
