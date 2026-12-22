@@ -1,0 +1,240 @@
+{
+  "info": {
+    "_postman_id": "1e27edf8-dfc7-5fc9-bb7a-3d0c93f10263",
+    "name": "Material GitLab",
+    "description": "Master collection for a Material GitLab instance. Set baseUrl to the address Material GitLab Host shows (for example http://localhost:8929) and token to a personal access token. See postman/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health checks",
+      "description": "Unauthenticated checks used by the desktop apps.",
+      "item": [
+        {
+          "name": "Readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/-/readiness",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "-",
+                "readiness"
+              ]
+            },
+            "description": "What GitLab Instant and Material GitLab Host check: 200 or 204 means GitLab answers. Allowed from localhost by default."
+          }
+        },
+        {
+          "name": "Liveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/-/liveness",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "-",
+                "liveness"
+              ]
+            },
+            "description": "The Rails process is alive."
+          }
+        },
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/-/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "-",
+                "health"
+              ]
+            },
+            "description": "A plain health check, no details."
+          }
+        }
+      ]
+    },
+    {
+      "name": "REST API v4",
+      "description": "A starting set of GitLab REST API calls.",
+      "item": [
+        {
+          "name": "Version",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "PRIVATE-TOKEN",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v4/version",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v4",
+                "version"
+              ]
+            },
+            "description": "GitLab version and revision. Needs a token with read_api."
+          }
+        },
+        {
+          "name": "Current user",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "PRIVATE-TOKEN",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v4/user",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v4",
+                "user"
+              ]
+            },
+            "description": "Who the token belongs to."
+          }
+        },
+        {
+          "name": "List projects",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "PRIVATE-TOKEN",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v4/projects?membership=true&per_page=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v4",
+                "projects"
+              ],
+              "query": [
+                {
+                  "key": "membership",
+                  "value": "true"
+                },
+                {
+                  "key": "per_page",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Projects the token's user is a member of."
+          }
+        },
+        {
+          "name": "Create project",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "PRIVATE-TOKEN",
+                "value": "{{token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v4/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v4",
+                "projects"
+              ]
+            },
+            "description": "Creates a private project in the token user's namespace.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"hello-material\",\n  \"visibility\": \"private\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List users (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "PRIVATE-TOKEN",
+                "value": "{{token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v4/users?per_page=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v4",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "per_page",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Needs an administrator token, for example root's, the first account."
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8929"
+    },
+    {
+      "key": "token",
+      "value": ""
+    }
+  ]
+}

@@ -418,6 +418,23 @@ output in `public\assets`. `build-installer.bat` reports an artifact path, byte 
 an unsigned **source ZIP** (`build\artifacts\gitlab-source-<version>-<sha12>.zip`) — this is a
 `git archive` of the checkout, not an installer.
 
+### Fetch every dependency first
+
+One script fetches a pinned Node.js (checked against the SHA-256 in `dependencies.lock.json`) into a
+per-user folder and runs `npm ci` for both desktop tools and the site. It is safe to run again.
+
+```bat
+download-dependencies.bat /s
+```
+
+```bash
+./download-dependencies.sh --silent
+```
+
+Add `--gitlab` to also install the GitLab frontend's packages (large).
+
+API calls for a running instance are in the [Postman collection](postman/README.md).
+
 ### The two desktop tools
 
 Each has its own pair of scripts, and these two **do** produce real installers:

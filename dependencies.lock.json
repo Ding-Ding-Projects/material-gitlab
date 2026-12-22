@@ -1,0 +1,21 @@
+{
+  "$comment": "Pinned build, run and test dependencies fetched by download-dependencies.bat and download-dependencies.sh. Digests are SHA-256 from nodejs.org's SHASUMS256.txt for this version.",
+  "node": {
+    "version": "22.12.0",
+    "source": "https://nodejs.org/dist/v22.12.0/",
+    "files": {
+      "win-x64": { "name": "node-v22.12.0-win-x64.zip", "sha256": "2b8f2256382f97ad51e29ff71f702961af466c4616393f767455501e6aece9b8" },
+      "linux-x64": { "name": "node-v22.12.0-linux-x64.tar.xz", "sha256": "22982235e1b71fa8850f82edd09cdae7e3f32df1764a9ec298c72d25ef2c164f" },
+      "darwin-x64": { "name": "node-v22.12.0-darwin-x64.tar.gz", "sha256": "52bc25dd026db7247c3c00439afdb83e95087248267f02d6c1a7250d1f896173" },
+      "darwin-arm64": { "name": "node-v22.12.0-darwin-arm64.tar.gz", "sha256": "293dcc6c2408da21562d135b0412525e381bb6fe150d688edb58fe850d0f3e13" }
+    }
+  },
+  "npmProjects": [
+    { "dir": "tools/material-gitlab-deployer", "lockfile": "package-lock.json" },
+    { "dir": "tools/material-gitlab-instant", "lockfile": "npm-shrinkwrap.json" },
+    { "dir": "site", "lockfile": "package-lock.json" }
+  ],
+  "yarnProjects": [
+    { "dir": ".", "lockfile": "yarn.lock", "optional": "Pass --gitlab to also install the GitLab frontend's packages (large)." }
+  ]
+}
