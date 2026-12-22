@@ -424,3 +424,10 @@ h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.02em; font-stretch:
 .cf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--gap); align-items: start; }
 .cf-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .cf-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--outline-variant); }
+
+/* Host type choice in the setup wizard. */
+.targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--gap); }
+.target { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 20px; border: 2px solid transparent; border-radius: 28px; background: var(--surface-high); color: var(--on-surface); cursor: pointer; transition: border-radius 0.45s var(--spring), transform 0.45s var(--spring); }
+.target strong { font-size: 1.15rem; }
+.target:hover { transform: scale(1.02); }
+.target--on { background: var(--primary-container); color: var(--on-primary-container); border-color: var(--primary); border-radius: 36px; }

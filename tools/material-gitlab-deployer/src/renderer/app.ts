@@ -41,7 +41,7 @@ type Prefs = {
   displayName: string;
   adhd: { focus: boolean; lowStim: boolean; timer: boolean; next: boolean };
   a11y: { contrast: boolean; largeTargets: boolean; reduceMotion: boolean; focusRing: boolean };
-  setup: { done: boolean; step: number; installDocker: boolean; firewall: boolean };
+  setup: { done: boolean; step: number; installDocker: boolean; firewall: boolean; target: 'docker' | 'appliance' };
   tabs: { order: string[]; closed: string[]; seen: string[]; pinned: string[]; active: string };
   logRegex: boolean;
   bannerDismissed: string;
@@ -58,7 +58,7 @@ const DEFAULTS: Prefs = {
   displayName: '',
   adhd: { focus: false, lowStim: false, timer: false, next: false },
   a11y: { contrast: false, largeTargets: false, reduceMotion: false, focusRing: false },
-  setup: { done: false, step: 0, installDocker: true, firewall: true },
+  setup: { done: false, step: 0, installDocker: true, firewall: true, target: 'docker' },
   tabs: { order: [], closed: [], seen: [], pinned: [], active: 'overview' },
   logRegex: false,
   bannerDismissed: '',
@@ -185,6 +185,14 @@ const S: Record<string, Entry> = {
   'setup.title': ['Set up your host', 'Set up your host', '設定你嘅主機', '設定你嘅主機'],
   'setup.step': ['Step {n} of {total}', 'Step {n} of {total}', '第 {n} 步，共 {total} 步', '第 {n} 步，共 {total} 步'],
   'setup.s1': ['What happens', 'What happens', '會做咩', '會做咩'],
+  'setup.where': ['Where should GitLab live?', 'Where should GitLab live?', 'GitLab 應該放喺邊？', 'GitLab 住邊好？'],
+  'setup.docker': ['On this PC, in Docker', 'Right here, in Docker', '喺呢部電腦，用 Docker', '就喺度，用 Docker'],
+  'setup.docker.body': ['Runs GitLab in a container next to your other apps. Start, stop and update in one click.', 'A container on this PC. One click to start, stop or update.', '喺容器入面行 GitLab，一撳就開、停同更新。', '一個容器，一撳搞掂。'],
+  'setup.appliance': ['On its own machine, as an appliance', 'Its own machine, as an appliance', '獨立機器，用一體機映像', '自己一部機，一體機'],
+  'setup.appliance.body': ['A bootable disk image with GitLab built in, for a spare PC, a USB stick or a virtual machine.', 'Bootable image with GitLab inside, for a spare PC, USB stick or VM.', '內置 GitLab 嘅開機映像，用喺後備電腦、USB 手指或者虛擬機。', '有齊 GitLab 嘅開機映像，USB 或者虛擬機都得。'],
+  'setup.appliance.steps': ['Download material-gitlab-appliance.qcow2 for a virtual machine, or material-gitlab-appliance.img.zst for a USB stick. Check it against APPLIANCE-SHA256SUMS.txt, then boot it; the console shows the address to open.', 'Grab the .qcow2 for a VM or the .img.zst for USB, check the SHA-256, boot it, and open the address on its screen.', '虛擬機下載 material-gitlab-appliance.qcow2，USB 下載 material-gitlab-appliance.img.zst。用 APPLIANCE-SHA256SUMS.txt 核對，然後開機，畫面會顯示網址。', '虛擬機要 .qcow2，USB 要 .img.zst，核對 SHA-256，開機，跟住畫面個網址去。'],
+  'setup.appliance.get': ['Get the appliance image', 'Get the appliance image', '下載一體機映像', '攞一體機映像'],
+  'setup.appliance.back': ['Use Docker on this PC instead', 'Actually, Docker on this PC', '改用呢部電腦嘅 Docker', '都係用 Docker 啦'],
   'setup.s1.body': [
     'This app runs the Material GitLab container with Docker Desktop. Your settings and data live in {dir} and in Docker volumes, so updates and restarts keep them.',
     'This app runs Material GitLab in Docker Desktop. Settings live in {dir}, data lives in Docker volumes, and both survive updates.',
@@ -897,13 +905,34 @@ function renderProgress(action: Action): HTMLElement {
 }
 
 // ---- Setup wizard --------------------------------------------------------------------------
+const APPLIANCE_RELEASES = 'https://github.com/Ding-Ding-Projects/material-gitlab/releases?q=appliance&expanded=true';
+
 function renderSetup(): HTMLElement {
   const total = 4;
   const step = Math.min(Math.max(prefs.setup.step, 0), total - 1);
   const go = (n: number) => { prefs.setup.step = n; save(); render(); $('#setup-title').focus(); };
   const titles = ['setup.s1', 'setup.s2', 'setup.s3', 'setup.s4'];
   let body: HTMLElement;
-  if (step === 0) body = h('p', {}, t('setup.s1.body', { dir: state.info?.workDir || '%LOCALAPPDATA%\\MaterialGitLabHost' }));
+  const appliance = prefs.setup.target === 'appliance';
+  const pickTarget = (target: 'docker' | 'appliance') => { prefs.setup.target = target; save('setup.target'); render(); };
+  if (step === 0) body = h('div', { class: 'form' },
+    h('h2', {}, t('setup.where')),
+    h('div', { class: 'targets', role: 'radiogroup', 'aria-label': t('setup.where') },
+      ...(['docker', 'appliance'] as const).map((target) => h('button', {
+        type: 'button',
+        role: 'radio',
+        class: `target${prefs.setup.target === target ? ' target--on' : ''}`,
+        'aria-checked': String(prefs.setup.target === target),
+        id: `setup-target-${target}`,
+        onclick: () => pickTarget(target),
+      }, h('strong', {}, t(`setup.${target}`)), h('span', {}, t(`setup.${target}.body`))))),
+    appliance
+      ? h('div', { class: 'field', id: 'appliance-guide' },
+        h('p', {}, t('setup.appliance.steps')),
+        h('div', { class: 'actions' },
+          h('button', { type: 'button', class: 'filled-btn', onclick: () => host.openExternal(APPLIANCE_RELEASES) }, t('setup.appliance.get')),
+          h('button', { type: 'button', class: 'text-btn', onclick: () => pickTarget('docker') }, t('setup.appliance.back'))))
+      : h('p', {}, t('setup.s1.body', { dir: state.info?.workDir || '%LOCALAPPDATA%\\MaterialGitLabHost' })));
   else if (step === 1) body = renderConsent();
   else if (step === 2) body = h('div', {},
     h('p', {}, t('setup.s3.body')),
@@ -912,7 +941,7 @@ function renderSetup(): HTMLElement {
     !state.setupRan ? h('p', { class: 'muted small', id: 'needs-run' }, t('setup.needsRun')) : null,
   );
   else body = h('p', {}, t('setup.s4.body'));
-  const canNext = step !== 2 || state.setupRan;
+  const canNext = (step !== 2 || state.setupRan) && !(step === 0 && appliance);
   return h(
     'section',
     { class: 'page wizard', 'aria-labelledby': 'setup-title' },

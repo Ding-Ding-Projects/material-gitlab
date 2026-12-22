@@ -39,3 +39,6 @@ body { font: 13px 'Segoe UI', Tahoma, system-ui, sans-serif; display: flex; flex
 .timer { position: fixed; right: 8px; top: 36px; border: 1px solid GrayText; background: Canvas; padding: 2px 6px; }
 .switch-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .dimsum img, .dimsum__ph { width: 48px; height: 48px; }
+.targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+.target { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.target--on { font-weight: bold; }

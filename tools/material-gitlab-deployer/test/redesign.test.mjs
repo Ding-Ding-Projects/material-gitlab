@@ -52,3 +52,13 @@ test('icons are Material Symbols drawn as filled paths', async () => {
   assert.equal((tabs.match(/icon: ICONS\.\w+/g) || []).length, (tabs.match(/\{ id: '/g) || []).length);
   assert.doesNotMatch(html, /viewBox="0 0 10 10"|viewBox="0 0 24 24"/);
 });
+
+test('the setup wizard offers the appliance image beside Docker', async () => {
+  const source = await app();
+  const setup = source.slice(source.indexOf('function renderSetup'), source.indexOf('// ---- Logs'));
+  assert.match(setup, /\(\['docker', 'appliance'\] as const\)/);
+  assert.match(setup, /host\.openExternal\(APPLIANCE_RELEASES\)/);
+  assert.match(source, /const APPLIANCE_RELEASES = 'https:\/\/github\.com\/Ding-Ding-Projects\/material-gitlab\/releases\?q=appliance&expanded=true';/);
+  const classic = await readFile(new URL('../src/renderer/classic.css', import.meta.url), 'utf8');
+  assert.ok(classic.includes('.targets'));
+});
