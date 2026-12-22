@@ -127,6 +127,7 @@ labelled placeholder instead of the photo.
 |-----------|--------|
 | `data-m3-motion` | Reduce motion, or the Low stimulation mode |
 | `data-m3-density` | Density setting |
+| `data-m3-look` | `classic` when the Classic look is chosen in the setup wizard's appearance step: `md3/components/_classic_look.scss` then swaps every Material style for plain system controls with no animation, to save memory. Every control stays. |
 | `data-m3-language` | Language setting |
 | `data-m3-focus` | Focus mode (dims the sidebar, top bar and rail until hovered) |
 | `data-m3-low-stimulation` | Low stimulation mode (mutes non-status badges) |
@@ -150,7 +151,7 @@ All motion is removed under reduced motion.
 
 | Key | Contents |
 |-----|----------|
-| `material-system.settings.v1` | Language, funny levels, theme, density, seed color, text size, motion |
+| `material-system.settings.v1` | Language, funny levels, look (Material or Classic), theme, density, seed color, text size, motion |
 | `material-system.adhd-modes.v1` | The five ADHD modes |
 | `material-system.accessibility-tools.v1` | Accessibility tools and whether the menu is hidden |
 | `material-system.setup-wizard.v1` | Setup step, skipped steps, completion |

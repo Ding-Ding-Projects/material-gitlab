@@ -63,6 +63,7 @@ describe('Material System settings', () => {
     ['fontScale', 2.1],
     ['motion', 'fast'],
     ['shellVariant', 'other'],
+    ['look', 'neon'],
   ])('rejects an invalid %s value', (key, value) => {
     expect(validateSettings({ ...DEFAULT_SETTINGS, [key]: value }).ok).toBe(false);
   });

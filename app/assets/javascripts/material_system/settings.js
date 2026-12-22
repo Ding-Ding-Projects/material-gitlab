@@ -9,6 +9,7 @@ const LANGUAGES = new Set(['en', 'yue', 'bilingual']);
 const THEMES = new Set(['light', 'dark', 'system']);
 const DENSITIES = new Set(['compact', 'comfortable', 'spacious']);
 const MOTIONS = new Set(['full', 'reduced']);
+const LOOKS = new Set(['material', 'classic']);
 const HEX_COLOR = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -24,6 +25,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   fontScale: 1,
   motion: 'full',
   shellVariant: 'b',
+  // 'classic' swaps every Material style for plain system controls with no animation.
+  look: 'material',
 });
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -58,6 +61,7 @@ export function validateSettings(candidate) {
   )
     errors.push('fontScale must be between 0.8 and 2');
   if (!MOTIONS.has(candidate.motion)) errors.push('invalid motion preference');
+  if (candidate.look !== undefined && !LOOKS.has(candidate.look)) errors.push('invalid look');
   if (candidate.shellVariant !== undefined && !['a', 'b'].includes(candidate.shellVariant))
     errors.push('invalid shell variant');
   return errors.length ? { ok: false, errors } : { ok: true, value: clone(candidate) };

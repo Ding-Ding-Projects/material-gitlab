@@ -12,6 +12,7 @@ export function applyToDocument(
   const attrs = {
     'data-m3-motion': motionReduced ? 'reduced' : 'full',
     'data-m3-density': settings.density || 'comfortable',
+    'data-m3-look': settings.look === 'classic' ? 'classic' : null,
     'data-m3-language': settings.language || 'en',
     'data-m3-focus': adhd.focus ? 'on' : null,
     'data-m3-low-stimulation': adhd.lowStimulation ? 'on' : null,

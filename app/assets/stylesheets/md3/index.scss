@@ -30,3 +30,6 @@
 @import 'components/feature_layer';
 
 @import 'tokens_dark';
+
+// Last, so the Classic look wins over every Material rule above when it is chosen.
+@import 'components/classic_look';

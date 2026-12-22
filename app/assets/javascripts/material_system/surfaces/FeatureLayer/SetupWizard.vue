@@ -142,6 +142,23 @@ export default {
         </span>
       </div>
       <div class="m3-field">
+        <span class="m3-field__label">{{ t('look') }}</span>
+        <span class="m3-seg">
+          <button
+            v-for="opt in ['material', 'classic']"
+            :key="opt"
+            type="button"
+            :class="{ 'is-on': (s.settings.look || 'material') === opt }"
+            :aria-pressed="String((s.settings.look || 'material') === opt)"
+            :data-testid="`setup-look-${opt}`"
+            @click="feature.setSetting({ look: opt })"
+          >
+            {{ t(opt === 'classic' ? 'lookClassic' : 'lookMaterial') }}
+          </button>
+        </span>
+        <span class="m3-field__support">{{ t('lookHelp') }}</span>
+      </div>
+      <div class="m3-field">
         <span class="m3-field__label">{{ t('density') }}</span>
         <span class="m3-seg">
           <button

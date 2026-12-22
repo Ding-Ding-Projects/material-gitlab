@@ -1,0 +1,50 @@
+// Classic look: chosen in the setup wizard or the feature hub (settings.look = 'classic'),
+// applied as html[data-m3-look='classic'] by material_system/features/document.js.
+// It swaps every Material style for plain system controls, system fonts and no animation,
+// so pages use less memory. It only changes how things look; every control stays.
+
+html[data-m3-look='classic'] {
+  --m3-font-scale: 1;
+  font-family: system-ui, 'Segoe UI', Tahoma, sans-serif;
+  color-scheme: light dark;
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    background-image: none !important;
+    border-radius: 2px !important;
+    font-family: inherit !important;
+    letter-spacing: normal !important;
+  }
+
+  body,
+  [class*='m3-'],
+  [class*='gl-card'],
+  [class*='material-'] {
+    background-color: Canvas !important;
+    color: CanvasText !important;
+    border-color: GrayText !important;
+  }
+
+  button,
+  .btn,
+  [class*='m3-button'],
+  input,
+  select,
+  textarea {
+    appearance: auto !important;
+    background-color: ButtonFace !important;
+    color: ButtonText !important;
+    border: 1px solid ButtonBorder !important;
+    font: inherit !important;
+  }
+
+  a {
+    color: LinkText !important;
+  }
+}

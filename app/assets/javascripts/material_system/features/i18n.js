@@ -80,6 +80,13 @@ const STRINGS = {
   dark: ['Dark', '深色'],
   system: ['System', '跟系統'],
   density: ['Density', '密度'],
+  look: ['Look', '外觀'],
+  lookMaterial: ['Material', 'Material'],
+  lookClassic: ['Classic', '經典'],
+  lookHelp: [
+    'Classic swaps every Material style for plain system controls with no animation, so pages use less memory. Every feature stays.',
+    '經典會將所有 Material 樣式換成普通系統控制項，冇動畫，用少啲記憶體。所有功能照用。',
+  ],
   compact: ['Compact', '緊湊'],
   comfortable: ['Comfortable', '舒適'],
   spacious: ['Spacious', '寬鬆'],

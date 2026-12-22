@@ -59,10 +59,19 @@ describe('applyToDocument', () => {
     expect(root.getAttribute('data-m3-focus')).toBe('on');
     expect(root.getAttribute('data-m3-high-contrast')).toBe('on');
     expect(root.getAttribute('data-m3-density')).toBe('spacious');
+    expect(root.hasAttribute('data-m3-look')).toBe(false);
     expect(root.style.fontSize).toBe('120%');
     applyToDocument({ settings: { fontScale: 1 }, adhd: {}, a11y: {} }, root);
     expect(root.hasAttribute('data-m3-focus')).toBe(false);
     expect(root.style.fontSize).toBe('');
+  });
+
+  it('switches the whole page to the classic look and back', () => {
+    const root = document.createElement('html');
+    applyToDocument({ settings: { look: 'classic' }, adhd: {}, a11y: {} }, root);
+    expect(root.getAttribute('data-m3-look')).toBe('classic');
+    applyToDocument({ settings: { look: 'material' }, adhd: {}, a11y: {} }, root);
+    expect(root.hasAttribute('data-m3-look')).toBe(false);
   });
 });
 
