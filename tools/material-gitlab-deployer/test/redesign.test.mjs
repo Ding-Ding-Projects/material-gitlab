@@ -140,3 +140,9 @@ test('action sounds: one cue table, a Settings switch and volume, quiet hours re
   assert.match(src, /'pref-sound-on'/);
   assert.match(src, /function soundAllowed\(now = Date\.now\(\)\): boolean \{\n  return prefs\.sound\.on && prefs\.sound\.volume > 0 && !inQuietHours/);
 });
+
+test('quick add: the missing address can be saved right on Overview, same value as Settings', async () => {
+  const src = await app();
+  assert.match(src, /renderQuickAddress\(\),/);
+  assert.match(src, /host\.writeSettings\(\{ \.\.\.current, hostname: quickHost\.trim\(\) \}\)/);
+});

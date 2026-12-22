@@ -171,6 +171,7 @@ const S: Record<string, Entry> = {
   'pref.sound': ['Action sounds', 'Sounds', '動作聲效', '聲效'],
   'pref.sound.info': ['Short sounds when a start, stop or file finishes or fails. They stay quiet during quiet hours; every message still shows on screen.', 'Little sounds for wins and fails. Quiet during quiet hours.', '開始、停止或者檔案完成或失敗時有短聲效。安靜時段唔會響；所有訊息照樣顯示。', '成功失敗都有聲，安靜時段唔響。'],
   'pref.sound.volume': ['Volume: {v}%', 'Volume {v}%', '音量：{v}%', '音量 {v}%'],
+  'quick.address': ['GitLab has no address yet. Type the name or IP other devices will use, and save it here; it is the same value as Hostname in Settings.', 'No address yet. Set it right here, same as in Settings.', 'GitLab 未有地址。喺度輸入其他裝置用嘅名或者 IP 就儲存到，同設定入面嘅主機名係同一個值。', '未有地址，喺度填就得，同設定一樣。'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -969,6 +970,30 @@ async function pollBuilding(): Promise<void> {
   if (prefs.tabs.active === 'overview') render();
 }
 
+// ---- Quick add: the address can be set right where the window says it is missing ------------
+let quickHost = '';
+let quickBad = false;
+function renderQuickAddress(): HTMLElement | null {
+  if (!state.info || state.info.hasEnv || state.health?.address) return null;
+  return h('form', { class: 'field quick-add', id: 'quick-address', novalidate: true,
+    onsubmit: async (e: Event) => {
+      e.preventDefault();
+      // Same validation and the same stored .env value as the Host settings form.
+      const current = state.settings?.value ?? { hostname: 'localhost', httpPort: 8929, sshPort: 2229, memoryGb: 10, cpus: 4 };
+      const result = await host.writeSettings({ ...current, hostname: quickHost.trim() });
+      quickBad = !result.ok;
+      if (result.ok) { toast(t('set.saved'), 'ok'); playCue('ok'); state.settings = await host.readSettings(); await refreshInfo(); }
+      else playCue('invalid');
+      render();
+    } },
+    h('p', {}, t('quick.address')),
+    h('div', { class: `row${quickBad ? ' field--bad' : ''}` },
+      h('label', { class: 'visually-hidden', for: 'quick-hostname' }, t('set.hostname')),
+      h('input', { type: 'text', id: 'quick-hostname', placeholder: 'gitlab.local', value: quickHost, 'aria-invalid': quickBad ? 'true' : 'false', 'aria-describedby': quickBad ? 'quick-err' : undefined, oninput: (e: Event) => { quickHost = (e.target as HTMLInputElement).value; } }),
+      h('button', { type: 'submit', class: 'filled-btn' }, t('set.save'))),
+    quickBad ? h('p', { class: 'error', id: 'quick-err', role: 'alert' }, t('err.hostname')) : null);
+}
+
 function renderOverview(): HTMLElement {
   const health = state.health;
   const isWin = state.info?.platform === 'win32';
@@ -993,6 +1018,7 @@ function renderOverview(): HTMLElement {
       stat('ov.address', address || t('ov.noAddress'), address ? 'ok' : 'idle'),
     ),
     renderComingSoon(),
+    renderQuickAddress(),
     !prefs.setup.done ? renderConsent() : null,
     h(
       'div',
