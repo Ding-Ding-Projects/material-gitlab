@@ -1,0 +1,82 @@
+name: Appliance image
+
+# Builds the bootable Material GitLab appliance (a Debian 12 cloud image with this fork's
+# GitLab package and a first-boot service) from the newest published Omnibus package
+# release, and publishes it as its own release. It runs after each successful Omnibus
+# package run on main, when the appliance files change, or by hand.
+on:
+  workflow_run:
+    workflows: [Omnibus package]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - deploy/appliance/**
+      - .github/workflows/appliance-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: appliance-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libguestfs-tools qemu-utils zstd
+          # libguestfs boots a small appliance from the host kernel, which must be readable.
+          sudo chmod 0644 /boot/vmlinuz-*
+          if [ -e /dev/kvm ]; then sudo chmod 0666 /dev/kvm; fi
+
+      - name: Download and verify the newest Omnibus package
+        id: package
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[] | select((.tag_name | startswith("omnibus-")) and (.draft | not) and (.prerelease | not))][0].tag_name')
+          if [ -z "$tag" ] || [ "$tag" = null ]; then echo 'No published Omnibus package release yet.'; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/package"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/package" --pattern '*.deb' --pattern 'SHA256SUMS.txt'
+          cd "$RUNNER_TEMP/package"
+          deb=$(ls *.deb)
+          expected=$(grep -i "$deb" SHA256SUMS.txt | grep -oiE '[0-9a-f]{64}' | head -1 | tr 'A-F' 'a-f')
+          actual=$(sha256sum "$deb" | cut -d' ' -f1)
+          if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then echo "Checksum mismatch for $deb"; exit 1; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "deb=$RUNNER_TEMP/package/$deb" >> "$GITHUB_OUTPUT"
+
+      - name: Build the appliance image
+        run: sudo -E deploy/appliance/build-image.sh '${{ steps.package.outputs.deb }}' "$RUNNER_TEMP/appliance"
+
+      - name: Publish one unique appliance release
+        run: |
+          set -euo pipefail
+          sha='${{ github.sha }}'
+          tag="appliance-${{ github.run_number }}-${sha:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Release $tag already exists."; exit 1; fi
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          ## Material GitLab appliance
+
+          A bootable Debian 12 disk with this fork's GitLab package (from ${{ steps.package.outputs.tag }}) and a first-boot service that configures GitLab for the machine's address.
+
+          - **Virtual machine:** use \`material-gitlab-appliance.qcow2\` (QEMU, Proxmox, virt-manager, Hyper-V after conversion). Give it 4 CPUs, 8 GB of memory and network access.
+          - **USB stick or disk:** decompress \`material-gitlab-appliance.img.zst\` and write it to the whole device.
+          - Files over 2 GB come in parts; join them with \`cat name.part-* > name\`, then check them against APPLIANCE-SHA256SUMS.txt.
+          - The console login screen shows the address to open. The first sign-in is \`root\` with the password in \`/etc/gitlab/initial_root_password\`.
+
+          Unsigned, unofficial build of this fork. Target commit: $sha
+          NOTES
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$sha" --title "Appliance $tag" --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/appliance/*
