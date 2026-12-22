@@ -1,0 +1,5 @@
+#!/bin/sh
+# Holds every push behind the vocabulary lock (skipped when no private dictionary is present).
+node "$(git rev-parse --show-toplevel)/scripts/check-vocabulary.mjs" || exit 1
+# Keep any lefthook pre-push hooks working when core.hooksPath points here.
+if command -v lefthook >/dev/null 2>&1; then lefthook run pre-push "$@" || exit 1; fi

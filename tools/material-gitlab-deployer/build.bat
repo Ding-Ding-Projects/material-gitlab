@@ -29,6 +29,8 @@ call :node_ok
 if errorlevel 1 goto :node_broken
 :have_node
 for /f "delims=" %%V in ('node --version') do call :log "Using Node.js %%V"
+node "%~dp0..\..\scripts\check-vocabulary.mjs"
+if errorlevel 1 exit /b 1
 
 call :log "[2/3] Installing dependencies"
 if exist package-lock.json (call npm ci --no-audit --no-fund) else (call npm install --no-audit --no-fund)

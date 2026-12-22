@@ -16,6 +16,8 @@ for %%A in (%*) do (
 
 call :phase "Bootstrap" || exit /b 1
 call :ensure_node || exit /b 1
+rem Vocabulary lock: skipped without the private dictionary, fails when it changed unlocked.
+node "%REPO_ROOT%\scripts\check-vocabulary.mjs" || exit /b 1
 call :ensure_yarn || exit /b 1
 call :install_dependencies || exit /b 1
 call :build_frontend || exit /b 1

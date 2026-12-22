@@ -418,6 +418,18 @@ output in `public\assets`. `build-installer.bat` reports an artifact path, byte 
 an unsigned **source ZIP** (`build\artifacts\gitlab-source-<version>-<sha12>.zip`) — this is a
 `git archive` of the checkout, not an installer.
 
+### Vocabulary lock
+
+Every `build.bat` runs `scripts/check-vocabulary.mjs` first. On a machine without the owner's
+private wording dictionary it prints that it skipped and the build goes on. Where the dictionary
+is present, the build stops if the dictionary changed since it was last locked. The lock lives
+next to the private dictionary, never in this repository. The check proves the dictionary is
+present and current; it cannot prove anything about how it is used. To run it before every push:
+
+```bash
+node scripts/check-vocabulary.mjs --install-hook
+```
+
 ### Fetch every dependency first
 
 One script fetches a pinned Node.js (checked against the SHA-256 in `dependencies.lock.json`) into a

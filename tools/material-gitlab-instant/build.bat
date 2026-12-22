@@ -18,6 +18,8 @@ if errorlevel 1 (
 )
 where npm >nul 2>&1
 if errorlevel 1 call :fail "npm is unavailable after Node.js bootstrap."
+node "%ROOT%..\..\scripts\check-vocabulary.mjs"
+if errorlevel 1 call :fail "The vocabulary lock check failed; see the line above."
 call :log "Installing declared build dependencies"
 if exist package-lock.json (call npm ci --no-audit --no-fund) else (call npm install --no-audit --no-fund)
 if errorlevel 1 call :fail "npm dependency installation failed; the dependency tree is incomplete."
