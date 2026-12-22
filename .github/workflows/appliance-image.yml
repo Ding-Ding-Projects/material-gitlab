@@ -44,11 +44,12 @@ jobs:
           # libguestfs prefers passt for guest networking, which exits at once under sudo on
           # these runners; without it libguestfs falls back to QEMU user networking.
           sudo apt-get remove -y passt || true
-          # libguestfs hands the guest this runner's resolv.conf, which points at the local
-          # systemd-resolved stub (127.0.0.53) that the guest cannot reach. Point it at the
-          # real upstream servers instead.
-          sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
-          cat /etc/resolv.conf
+          # libguestfs hands the guest this runner's resolv.conf. Neither the systemd-resolved
+          # stub (127.0.0.53) nor the cloud's own resolver is reachable from inside the guest,
+          # so use public resolvers for the build.
+          sudo rm -f /etc/resolv.conf
+          printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee /etc/resolv.conf
+          getent hosts deb.debian.org
 
       - name: Download and verify the newest Omnibus package
         id: package
