@@ -20,6 +20,9 @@ curl -fsSLo "$WORK/$BASE" "$BASE_URL/$BASE"
 curl -fsSLo "$WORK/SHA512SUMS" "$BASE_URL/SHA512SUMS"
 (cd "$WORK" && grep " $BASE\$" SHA512SUMS | sha512sum -c -)
 
+# The image's resolver points at a local stub that does not exist while it is being built,
+# so the build uses QEMU's user-network resolver (10.0.2.3) and puts the original back after.
+
 # Grow the disk so the package (about 3 GB unpacked) and repositories fit.
 qemu-img create -f qcow2 "$WORK/appliance.qcow2" 32G
 virt-resize --expand /dev/sda1 "$WORK/$BASE" "$WORK/appliance.qcow2"
@@ -28,6 +31,7 @@ cp "$DEB" "$WORK/gitlab.deb"
 export LIBGUESTFS_BACKEND=direct
 virt-customize -a "$WORK/appliance.qcow2" --network \
   --hostname material-gitlab \
+  --run-command 'cp -P /etc/resolv.conf /etc/resolv.conf.image && rm -f /etc/resolv.conf && echo nameserver 10.0.2.3 > /etc/resolv.conf' \
   --run-command 'apt-get update' \
   --install 'curl,openssh-server,ca-certificates,tzdata,perl' \
   --copy-in "$WORK/gitlab.deb:/root" \
@@ -36,6 +40,7 @@ virt-customize -a "$WORK/appliance.qcow2" --network \
   --chmod '0755:/usr/local/sbin/material-gitlab-firstboot' \
   --upload "$HERE/material-gitlab-firstboot.service:/etc/systemd/system/material-gitlab-firstboot.service" \
   --run-command 'systemctl enable material-gitlab-firstboot.service' \
+  --run-command 'rm -f /etc/resolv.conf && mv -f /etc/resolv.conf.image /etc/resolv.conf' \
   --run-command 'fstrim -av || true'
 
 # Two outputs: a compressed qcow2 for virtual machines and a zstd raw disk for USB sticks.
