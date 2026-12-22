@@ -12,3 +12,11 @@ test('packages a browser-safe renderer behind the preload bridge', () => {
   assert.doesNotMatch(preload, /require\("\.\/shared\//);
   assert.match(preload, /gitlab-instant\/readiness/);
 });
+
+test('every navigation item opens a working page instead of a disabled placeholder', () => {
+  const renderer = readFileSync(new URL('../app-dist/renderer/app.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(renderer, /nav-item"[^>]*disabled/);
+  for (const view of ['connect', 'plan', 'activity']) assert.match(renderer, new RegExp(`navItem\\('${view}'`));
+  assert.match(renderer, /function renderPlan\(/);
+  assert.match(renderer, /function renderActivity\(/);
+});
