@@ -51,7 +51,7 @@ const DEFAULTS: Prefs = {
   funnyYue: 5,
   theme: 'system',
   density: 'comfortable',
-  seed: '#e2725b',
+  seed: '#ff7a59',
   fontScale: 100,
   displayName: '',
   adhd: { focus: false, lowStim: false, timer: false, next: false },

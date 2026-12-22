@@ -1,51 +1,59 @@
 /* Material GitLab Host. Material 3 tokens derived from one seed colour with color-mix, so the
    accent picker drives the whole window. Fonts are the system's own; nothing loads remotely. */
 :root {
-  --seed: #e2725b;
+  --seed: #ff7a59;
+  --blur: 24px;
   --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Microsoft JhengHei UI', 'PingFang HK', sans-serif;
   --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
   --radius-s: 8px;
-  --radius-m: 16px;
+  --radius-m: 20px;
   --radius-l: 28px;
   --gap: 16px;
   --target: 40px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+/* Glass Lang gui: a deep ink ground with soft colour lights, frosted panels on top. */
 :root[data-theme='light'] {
-  --surface: #fbf6ee;
-  --surface-low: #f4ece0;
-  --surface-high: #ffffff;
-  --on-surface: #24201c;
-  --on-surface-variant: #5b534b;
-  --outline: #8c8278;
-  --outline-variant: #d9cfc3;
-  --primary: color-mix(in oklab, var(--seed) 88%, black);
+  --surface: #eef1f7;
+  --surface-low: rgb(255 255 255 / 0.55);
+  --surface-high: rgb(255 255 255 / 0.72);
+  --on-surface: #141823;
+  --on-surface-variant: #4a5263;
+  --outline: #6f7789;
+  --outline-variant: rgb(20 24 35 / 0.12);
+  --primary: color-mix(in oklab, var(--seed) 80%, black);
   --on-primary: #ffffff;
   --primary-container: color-mix(in oklab, var(--seed) 22%, white);
-  --on-primary-container: color-mix(in oklab, var(--seed) 40%, black);
+  --on-primary-container: color-mix(in oklab, var(--seed) 45%, black);
   --ok: #1f7a5a;
-  --warn: #946200;
+  --warn: #8a5a00;
   --bad: #b3261e;
-  --scrim: rgb(36 32 28 / 0.4);
+  --scrim: rgb(20 24 35 / 0.35);
+  --glow-a: color-mix(in oklab, var(--seed) 35%, transparent);
+  --glow-b: rgb(94 224 200 / 0.25);
+  --glass-edge: rgb(255 255 255 / 0.7);
 }
 :root[data-theme='dark'] {
-  --surface: #1b1815;
-  --surface-low: #24201c;
-  --surface-high: #2e2925;
-  --on-surface: #efe7dc;
-  --on-surface-variant: #cfc4b8;
-  --outline: #9a8f84;
-  --outline-variant: #4a433c;
-  --primary: color-mix(in oklab, var(--seed) 70%, white);
-  --on-primary: color-mix(in oklab, var(--seed) 25%, black);
-  --primary-container: color-mix(in oklab, var(--seed) 40%, black);
+  --surface: #0b0e14;
+  --surface-low: rgb(255 255 255 / 0.05);
+  --surface-high: rgb(255 255 255 / 0.08);
+  --on-surface: #eef1f7;
+  --on-surface-variant: #b9c0cf;
+  --outline: #8d95a7;
+  --outline-variant: rgb(255 255 255 / 0.12);
+  --primary: color-mix(in oklab, var(--seed) 85%, white);
+  --on-primary: #1a0d08;
+  --primary-container: color-mix(in oklab, var(--seed) 24%, transparent);
   --on-primary-container: color-mix(in oklab, var(--seed) 25%, white);
-  --ok: #7fd8b0;
-  --warn: #f3c25c;
-  --bad: #ffb4ab;
+  --ok: #5ee0c8;
+  --warn: #ffd27a;
+  --bad: #ff9a85;
   --scrim: rgb(0 0 0 / 0.55);
+  --glow-a: color-mix(in oklab, var(--seed) 30%, transparent);
+  --glow-b: rgb(94 224 200 / 0.16);
+  --glass-edge: rgb(255 255 255 / 0.12);
 }
 :root[data-contrast='true'] {
   --on-surface-variant: var(--on-surface);
@@ -347,3 +355,52 @@ input[type='color'] { width: 64px; height: 64px; border: 0; border-radius: var(-
   .tab__main { gap: 8px; padding: 0 8px; }
   .titlebar__search { min-width: 0; }
 }
+
+/* Glass layer. Panels blur the colour lights behind them; the high contrast setting turns the blur off. */
+body {
+  background:
+    radial-gradient(900px 600px at 90% -10%, var(--glow-a), transparent 70%),
+    radial-gradient(800px 560px at -10% 110%, var(--glow-b), transparent 70%),
+    var(--surface);
+}
+.titlebar, .strip, .stat, .field, .pref, .consent, .progress, .rx, .bulk, .changelog li, .dimsum, .palette__card, .timer, .chip {
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+  border-color: var(--glass-edge);
+}
+.stat::before { inset: 16px auto auto 16px; width: 10px; height: 10px; border-radius: 50%; }
+.stat { padding-left: 34px; }
+.update {
+  margin: 10px 16px 0;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--glass-edge);
+  background: var(--primary-container);
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+}
+.note { border-left: 0; border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent); background: color-mix(in oklab, var(--warn) 12%, transparent); }
+.toast { background: var(--surface-high); color: var(--on-surface); border: 1px solid var(--glass-edge); backdrop-filter: blur(var(--blur)); -webkit-backdrop-filter: blur(var(--blur)); }
+.toast--ok { border-left: 1px solid var(--ok); box-shadow: inset 4px 0 0 var(--ok), 0 6px 20px rgb(0 0 0 / 0.25); }
+.toast--error { border-left: 1px solid var(--bad); box-shadow: inset 4px 0 0 var(--bad), 0 6px 20px rgb(0 0 0 / 0.25); }
+.log { background: rgb(0 0 0 / 0.35); color: #e6e9f0; border: 1px solid var(--glass-edge); }
+.tab--active { background: var(--primary-container); }
+
+/* Important button shine: the one main action on a page gets a slow sweep of light. */
+.filled-btn.big { position: relative; overflow: hidden; border-radius: 999px; }
+.filled-btn.big::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.38) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: shine 3.2s var(--ease) infinite;
+  pointer-events: none;
+}
+.filled-btn.big:disabled::after { display: none; }
+@keyframes shine { to { transform: translateX(100%); } }
+
+:root[data-contrast='true'] { --blur: 0px; --glow-a: transparent; --glow-b: transparent; }
+:root[data-contrast='true'] .titlebar, :root[data-contrast='true'] .strip { background: var(--surface); }
+:root[data-low-stim='true'] { --glow-a: transparent; --glow-b: transparent; }
+:root[data-low-stim='true'] .filled-btn.big::after, :root[data-motion='reduce'] .filled-btn.big::after { display: none; }
+@media (prefers-reduced-motion: reduce) { .filled-btn.big::after { display: none; } }
