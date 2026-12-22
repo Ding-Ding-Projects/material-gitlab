@@ -56,3 +56,19 @@ test('handles Squirrel events: shortcuts and the gitlab-instant command on PATH,
   assert.match(main, /if \(!squirrelEvent\) app\.whenReady\(\)/);
   assert.match(main, /--createShortcut/);
 });
+
+test('bundles every site article as an offline Documentation page with pattern search', () => {
+  const built = readFileSync(new URL('../app-dist/renderer/docs.js', import.meta.url), 'utf8');
+  assert.match(built, /^window\.MATERIAL_DOCS = \[/);
+  assert.match(built, /window\.MaterialMarkdown = \{ markdownToHtml, articleHasOwnTitle, escapeHtml \};/);
+  const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
+  assert.match(app, /navItem\('docs', 'Documentation', 'menu_book'\)/);
+  assert.match(app, /new RegExp\(docQuery, 'i'\)/);
+});
+
+test('action sounds follow readiness and opening, with a switch in the rail', () => {
+  const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
+  assert.match(app, /id="sound-switch" role="switch"/);
+  assert.match(app, /playCue\(readiness\.state === 'ready' \? 'ok' : 'fail'\)/);
+  assert.match(app, /playCue\(result\.opened \? 'ok' : 'fail'\)/);
+});

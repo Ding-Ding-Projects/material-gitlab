@@ -20,3 +20,17 @@ try {
 } catch (error) {
   if (error?.code !== 'ENOENT') throw error;
 }
+
+// Offline documentation: every article in site/docs, bundled with the site's one shared Markdown
+// renderer. The build fails when an article file is missing from the manifest.
+const siteRoot = join(root, '..', '..', 'site');
+const { readdir } = await import('node:fs/promises');
+const manifest = JSON.parse(await readFile(join(siteRoot, 'data', 'docs-manifest.json'), 'utf8'));
+const onDisk = (await readdir(join(siteRoot, 'docs'))).filter((f) => f.endsWith('.md'));
+const listed = new Set(manifest.documents.map((d) => d.path.replace(/^docs\//, '')));
+const missing = onDisk.filter((f) => !listed.has(f));
+if (missing.length) throw new Error(`Offline docs: these articles are not in site/data/docs-manifest.json: ${missing.join(', ')}`);
+const docs = [];
+for (const d of manifest.documents) docs.push({ id: d.id, title: d.title, file: d.path.replace(/^docs\//, ''), body: await readFile(join(siteRoot, d.path), 'utf8') });
+const renderer = (await readFile(join(siteRoot, 'src', 'markdown.js'), 'utf8')).replace(/^export /gm, '');
+await writeFile(join(destination, 'docs.js'), `window.MATERIAL_DOCS = ${JSON.stringify(docs)};\n(() => {\n${renderer}\nwindow.MaterialMarkdown = { markdownToHtml, articleHasOwnTitle, escapeHtml };\n})();\n`);
