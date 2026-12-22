@@ -174,5 +174,38 @@ function render(): void {
   appRoot.querySelector<HTMLButtonElement>('#clear-activity')?.addEventListener('click', () => { activity = []; try { localStorage.removeItem(ACTIVITY_KEY); } catch { /* ignore */ } render(); });
 }
 
+// "Did you clean the mess yet?": a small note at most once every 3 hours, shared across windows
+// and restarts through localStorage. It never takes focus and can be put off or turned off.
+const MESS_KEY = 'material-gitlab-instant.clean-mess.v1';
+const MESS_EVERY = 3 * 60 * 60 * 1000;
+type MessState = { on: boolean; lastAt: number; quietFrom: number; quietTo: number };
+function readMess(): MessState {
+  const base: MessState = { on: true, lastAt: 0, quietFrom: 22, quietTo: 8 };
+  try { return { ...base, ...JSON.parse(localStorage.getItem(MESS_KEY) ?? '{}') }; } catch { return base; }
+}
+function writeMess(m: MessState): void { try { localStorage.setItem(MESS_KEY, JSON.stringify(m)); } catch { /* storage blocked */ } }
+function inQuietHours(hour: number, from: number, to: number): boolean {
+  return from === to ? false : from < to ? hour >= from && hour < to : hour >= from || hour < to;
+}
+function showMess(): void {
+  let note = document.getElementById('mess-note');
+  if (!note) { note = document.createElement('div'); note.id = 'mess-note'; note.className = 'mess-note'; note.setAttribute('role', 'status'); document.body.append(note); }
+  note.innerHTML = `<span><strong>Did you clean the mess yet?</strong> Your brother's expectations are sky high. Even an atom growing wrong will start a war!</span><button type="button" class="button secondary" data-mess="done">Done</button><button type="button" class="button secondary" data-mess="later">In an hour</button><button type="button" class="button secondary" data-mess="off">Turn off</button>`;
+  note.querySelectorAll<HTMLButtonElement>('[data-mess]').forEach((b) => b.addEventListener('click', () => {
+    const m = readMess();
+    if (b.dataset.mess === 'later') m.lastAt = Date.now() - MESS_EVERY + 60 * 60 * 1000;
+    if (b.dataset.mess === 'off') m.on = false;
+    writeMess(m); note?.remove();
+  }));
+}
+function checkMess(): void {
+  const m = readMess(); const now = Date.now();
+  if (!m.lastAt) { m.lastAt = now; writeMess(m); return; }
+  if (!m.on || now - m.lastAt < MESS_EVERY || inQuietHours(new Date(now).getHours(), m.quietFrom, m.quietTo)) return;
+  m.lastAt = now; writeMess(m); showMess();
+}
+
 render();
+setTimeout(checkMess, 5000);
+setInterval(checkMess, 60 * 1000);
 void loadConfig();

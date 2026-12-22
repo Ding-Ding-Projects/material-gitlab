@@ -45,6 +45,7 @@ type Prefs = {
   tabs: { order: string[]; closed: string[]; seen: string[]; pinned: string[]; active: string };
   logRegex: boolean;
   bannerDismissed: string;
+  mess: { on: boolean; lastAt: number; quietFrom: number; quietTo: number };
 };
 const DEFAULTS: Prefs = {
   lang: 'en',
@@ -62,6 +63,7 @@ const DEFAULTS: Prefs = {
   tabs: { order: [], closed: [], seen: [], pinned: [], active: 'overview' },
   logRegex: false,
   bannerDismissed: '',
+  mess: { on: true, lastAt: 0, quietFrom: 22, quietTo: 8 },
 };
 function loadPrefs(): Prefs {
   try {
@@ -73,6 +75,7 @@ function loadPrefs(): Prefs {
       a11y: { ...DEFAULTS.a11y, ...(raw.a11y || {}) },
       setup: { ...DEFAULTS.setup, ...(raw.setup || {}) },
       tabs: { ...DEFAULTS.tabs, ...(raw.tabs || {}) },
+      mess: { ...DEFAULTS.mess, ...(raw.mess || {}) },
     };
   } catch {
     return structuredClone(DEFAULTS);
@@ -124,6 +127,13 @@ const S: Record<string, Entry> = {
   'run.queued': ['{action} is queued and runs after {after}.', '{action} is in line, right after {after}.', '{action} 已排隊，{after} 之後做。', '{action} 排咗隊，等 {after} 完先做。'],
   'tab.preferences': ['Preferences', 'Preferences', '偏好', '偏好'],
   'tab.appearance': ['Appearance', 'Appearance', '外觀', '外觀'],
+  'mess.ask': ['Did you clean the mess yet?', 'Did you clean the mess yet?', '你執咗啲垃圾未呀？', '執咗啲垃圾未呀？'],
+  'mess.atom': ["Your brother's expectations are sky high. Even an atom growing wrong will start a war!", "Your brother's expectations are sky high. Even an atom growing wrong will start a war!", '你阿哥嘅期望高到上天。就算一粒原子長錯咗都會開戰！', '你阿哥期望高到上天，一粒原子長錯都會開戰！'],
+  'mess.done': ['Done', 'Done', '執咗', '執咗'],
+  'mess.later': ['In an hour', 'Later', '一個鐘後', '遲啲'],
+  'mess.off': ['Turn off', 'Turn off', '關閉', '閂咗佢'],
+  'pref.mess': ['Clean-up reminder every 3 hours', 'Clean-up nudge every 3h', '每 3 小時提你執嘢', '每 3 個鐘提你執嘢'],
+  'pref.mess.quiet': ['Quiet hours (no reminder)', 'Quiet hours', '安靜時段（唔提）', '安靜時段'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -1172,6 +1182,13 @@ function renderPreferences(): HTMLElement {
       h('div', { class: 'field__head' }, h('span', { id: 'pref-lang-label' }, t('pref.lang')), ...infoButton('pref.lang.info', 'pref-lang')),
       segmented(t('pref.lang'), prefs.lang, [['en', 'English'], ['yue', '廣東話'], ['both', 'English · 廣東話']], (v) => { prefs.lang = v as Prefs['lang']; save('lang'); render(); }, 'pref-lang'),
       originNote('lang')),
+    block(`${t('pref.mess')} ${t('mess.ask')}`,
+      switchRow(t('pref.mess'), prefs.mess.on, (v) => { prefs.mess.on = v; if (v) prefs.mess.lastAt = Date.now(); save('mess.on'); render(); }, 'pref-mess'),
+      h('div', { class: 'row' },
+        h('label', { for: 'mess-from' }, t('pref.mess.quiet')),
+        h('input', { type: 'number', id: 'mess-from', min: 0, max: 23, value: prefs.mess.quietFrom, onchange: (e: Event) => { prefs.mess.quietFrom = Math.min(23, Math.max(0, Number((e.target as HTMLInputElement).value) || 0)); save('mess.quietFrom'); } }),
+        h('span', {}, '–'),
+        h('input', { type: 'number', id: 'mess-to', min: 0, max: 23, value: prefs.mess.quietTo, 'aria-label': t('pref.mess.quiet'), onchange: (e: Event) => { prefs.mess.quietTo = Math.min(23, Math.max(0, Number((e.target as HTMLInputElement).value) || 0)); save('mess.quietTo'); } }))),
     funny('funnyEn', 'pref.funnyEn'),
     funny('funnyYue', 'pref.funnyYue'),
     block(`${t('pref.name')} ${t('pref.name.info')}`,
@@ -1343,6 +1360,37 @@ function renderBanner(): void {
     h('button', { type: 'button', class: 'filled-btn', onclick: () => host.restartToUpdate() }, t('up.restart')),
     h('button', { type: 'button', class: 'text-btn', onclick: () => { prefs.bannerDismissed = u.version || ''; save(); renderBanner(); } }, t('up.later')),
   );
+}
+
+// ---- "Did you clean the mess yet?" (at most once every 3 hours, never blocking) -------------
+const MESS_EVERY = 3 * 60 * 60 * 1000;
+function inQuietHours(hour: number, from: number, to: number): boolean {
+  return from === to ? false : from < to ? hour >= from && hour < to : hour >= from || hour < to;
+}
+function messDue(now: number): boolean {
+  const m = prefs.mess;
+  return m.on && now - m.lastAt >= MESS_EVERY && !inQuietHours(new Date(now).getHours(), m.quietFrom, m.quietTo);
+}
+function renderMess(show: boolean): void {
+  const note = document.getElementById('mess-note');
+  if (!note) return;
+  note.hidden = !show;
+  if (!show) return;
+  note.replaceChildren(
+    h('span', { class: 'mess__text' }, h('strong', {}, t('mess.ask')), ' ', t('mess.atom')),
+    h('button', { type: 'button', class: 'tonal-btn', onclick: () => renderMess(false) }, t('mess.done')),
+    h('button', { type: 'button', class: 'text-btn', onclick: () => { prefs.mess.lastAt = Date.now() - MESS_EVERY + 60 * 60 * 1000; save('mess.lastAt'); renderMess(false); } }, t('mess.later')),
+    h('button', { type: 'button', class: 'text-btn', onclick: () => { prefs.mess.on = false; save('mess.on'); renderMess(false); } }, t('mess.off')),
+  );
+}
+function checkMess(): void {
+  // Re-read storage so a second window or a restart never doubles the reminder.
+  prefs.mess = { ...prefs.mess, ...(loadPrefs().mess) };
+  const now = Date.now();
+  if (!messDue(now)) return;
+  prefs.mess.lastAt = now;
+  save('mess.lastAt');
+  renderMess(true);
 }
 
 // ---- Command palette -----------------------------------------------------------------------
@@ -1607,6 +1655,11 @@ setInterval(() => {
   const s = Math.floor((Date.now() - state.startedAt) / 1000);
   $('#timer').textContent = `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }, 1000);
+
+// The clean-up reminder's first 3 hours start at first launch, then it checks every minute.
+if (!prefs.mess.lastAt) { prefs.mess.lastAt = Date.now(); save(); }
+setInterval(checkMess, 60 * 1000);
+setTimeout(checkMess, 5000);
 
 reconcileTabs();
 if (!prefs.setup.done && prefs.tabs.active === 'overview' && !userSet.has('tabs.active')) prefs.tabs.active = 'setup';

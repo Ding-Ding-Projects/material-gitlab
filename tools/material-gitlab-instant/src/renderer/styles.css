@@ -96,3 +96,6 @@ code { font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; }
 .faq-item summary::-webkit-details-marker { display: none; }
 .faq-item[open] summary { color: var(--primary); }
 .faq-item p { margin: 12px 0 0; }
+
+/* Clean-up reminder: a small tonal note at the bottom; never takes focus. */
+.mess-note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; max-width: min(720px, calc(100vw - 48px)); padding: 14px 20px; border-radius: 20px; background: var(--tertiary-container, #ffd8e4); color: var(--on-tertiary-container, #31111d); box-shadow: 0 8px 24px #0004; animation: rise .5s cubic-bezier(.05,.7,.1,1) both; z-index: 10; }

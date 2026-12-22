@@ -85,3 +85,23 @@ test('Host has a FAQ tab that reads the shared faq.json', async () => {
   const html = await readFile(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
   assert.ok(html.indexOf('faq.js') < html.indexOf('app.js'));
 });
+
+test('clean-up reminder: once per 3 hours, both sentences, quiet hours, can be put off or turned off', async () => {
+  const src = await app();
+  assert.match(src, /const MESS_EVERY = 3 \* 60 \* 60 \* 1000;/);
+  assert.match(src, /'mess\.ask': \['Did you clean the mess yet\?'/);
+  assert.match(src, /Your brother's expectations are sky high\. Even an atom growing wrong will start a war!/);
+  assert.match(src, /function inQuietHours/);
+  assert.match(src, /setInterval\(checkMess, 60 \* 1000\)/);
+  for (const k of ['mess.done', 'mess.later', 'mess.off']) assert.ok(src.includes(`'${k}'`), k);
+  const html = await readFile(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="mess-note" role="status" hidden/);
+  // Quiet-hours logic, copied from the source and run here.
+  const body = src.match(/function inQuietHours\(hour: number, from: number, to: number\): boolean \{\n  (return [^\n]+)\n\}/)[1];
+  const quiet = new Function('hour', 'from', 'to', body);
+  assert.equal(quiet(23, 22, 8), true);
+  assert.equal(quiet(7, 22, 8), true);
+  assert.equal(quiet(12, 22, 8), false);
+  assert.equal(quiet(12, 9, 17), true);
+  assert.equal(quiet(5, 5, 5), false);
+});

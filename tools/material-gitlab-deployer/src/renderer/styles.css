@@ -448,3 +448,7 @@ h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.02em; font-stretch:
 .faq-item summary::-webkit-details-marker { display: none; }
 .faq-item[open] summary { color: var(--primary); }
 .faq-item p { margin: 12px 0 0; }
+
+/* Clean-up reminder: a small tonal note beside the update banner; never takes focus. */
+.update.mess { background: var(--tertiary-container); color: var(--on-tertiary-container, inherit); }
+.mess__text { flex: 1; }

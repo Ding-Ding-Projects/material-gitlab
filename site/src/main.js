@@ -25,6 +25,7 @@ import { bindSupportTickets, supportDisclosure, openRecoveryFolder } from './sup
 import { initUniversalRuntime } from './universal-runtime.js';
 import { renderReleaseCard } from './releases.js';
 import { renderFaq } from './faq.js';
+import { startCleanMess } from './clean-mess.js';
 (function () {
   'use strict';
 
@@ -332,7 +333,7 @@ import { renderFaq } from './faq.js';
       const status = $('[data-runtime-status]');
       if (status) status.textContent = `Documentation data unavailable: ${error.message}`;
     }
-    renderInventory(); renderDocs(); wireSearch(); wireTabs(); wireNavigationFoundation(); wirePreferencesFoundation(); wireExpansionSurfaces(); initProductContent(document); renderFaq(document);
+    renderInventory(); renderDocs(); wireSearch(); wireTabs(); wireNavigationFoundation(); wirePreferencesFoundation(); wireExpansionSurfaces(); initProductContent(document); renderFaq(document); startCleanMess(document);
     await renderInstallSurface();
     document.dispatchEvent(new CustomEvent('material-site-ready', { detail: { basePath: base.href, state } }));
   }

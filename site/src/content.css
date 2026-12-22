@@ -227,3 +227,7 @@
 .faq-item summary::after{content:"+";float:right;color:var(--primary);font-size:1.4rem;line-height:1;transition:transform .25s cubic-bezier(.2,0,0,1)}
 .faq-item[open] summary::after{transform:rotate(45deg)}
 .faq-item p{margin:0;padding:0 28px 22px}
+
+/* Clean-up reminder: a small tonal note at the bottom; never takes focus. */
+.mess-note{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:12px;align-items:center;max-width:min(720px,calc(100vw - 48px));padding:14px 20px;border-radius:20px;background:#ffd8e4;color:#31111d;box-shadow:0 8px 24px #0003;z-index:20}
+.mess-note button{min-height:40px;padding:0 16px;border:0;border-radius:999px;background:#fff8;color:inherit;font-weight:650;cursor:pointer}

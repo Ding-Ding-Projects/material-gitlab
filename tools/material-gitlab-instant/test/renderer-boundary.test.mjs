@@ -41,3 +41,11 @@ test('has a Questions page built from the shared site FAQ', () => {
   const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
   assert.match(app, /navItem\('faq', 'Questions', 'help'\)/);
 });
+
+test('shows the clean-up reminder at most once every 3 hours with both sentences', () => {
+  const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
+  assert.match(app, /const MESS_EVERY = 3 \* 60 \* 60 \* 1000;/);
+  assert.match(app, /Did you clean the mess yet\?/);
+  assert.match(app, /Your brother's expectations are sky high\. Even an atom growing wrong will start a war!/);
+  assert.match(app, /setInterval\(checkMess, 60 \* 1000\)/);
+});
