@@ -100,7 +100,24 @@ const S: Record<string, Entry> = {
   'tab.overview': ['Overview', 'Overview', '總覽', '總覽'],
   'tab.setup': ['Setup', 'Setup', '設定精靈', '設定精靈'],
   'tab.logs': ['Logs', 'Logs', '記錄', '記錄'],
-  'tab.settings': ['Host settings', 'Host settings', '主機設定', '主機設定'],
+  'tab.settings': ['Settings', 'Settings', '設定', '設定'],
+  'tab.confusion': ['🐤', '🐤', '🐤', '🐤'],
+  'set.groups': ['Settings groups', 'Settings groups', '設定分類', '設定分類'],
+  'cf.title': ['What is happening right now', 'What is going on right now', '而家發生緊乜嘢', '而家搞緊乜'],
+  'cf.label': ['Running jobs, queue and problems', 'Jobs, queue and problems', '執行中、排隊同問題', '做緊、排緊同出事'],
+  'cf.running': ['Running now', 'Running now', '執行緊', '做緊'],
+  'cf.idle': ['Nothing is running.', 'All quiet. Nothing running.', '冇嘢執行緊。', '靜晒，冇嘢做緊。'],
+  'cf.queue': ['Queue', 'Queue', '排隊', '排隊'],
+  'cf.queueEmpty': ['Nothing is waiting.', 'Nobody in the queue.', '冇嘢排緊隊。', '冇人排隊。'],
+  'cf.after': ['Runs after {after}', 'Up after {after}', '{after} 之後做', '等 {after} 完先做'],
+  'cf.remove': ['Remove', 'Remove', '移除', '拎走'],
+  'cf.problems': ['Problems', 'Problems', '問題', '出事'],
+  'cf.noProblems': ['No problems since this window opened.', 'Clean sheet since this window opened.', '開咗呢個視窗之後冇問題。', '開窗至今冇出事。'],
+  'cf.failed': ['{action} failed at {time} (exit {code})', '{action} tripped at {time} (exit {code})', '{action} 喺 {time} 失敗（退出碼 {code}）', '{action} {time} 撞板（退出碼 {code}）'],
+  'cf.retry': ['Try again', 'Try again', '再試', '再嚟'],
+  'cf.logs': ['Open logs', 'Open logs', '開記錄', '睇記錄'],
+  'cf.clear': ['Clear problems', 'Clear problems', '清除問題', '清走問題'],
+  'run.queued': ['{action} is queued and runs after {after}.', '{action} is in line, right after {after}.', '{action} 已排隊，{after} 之後做。', '{action} 排咗隊，等 {after} 完先做。'],
   'tab.preferences': ['Preferences', 'Preferences', '偏好', '偏好'],
   'tab.appearance': ['Appearance', 'Appearance', '外觀', '外觀'],
   'tab.changelog': ['Changelog', 'Changelog', '更新紀錄', '更新紀錄'],
@@ -358,6 +375,9 @@ const state = {
   info: null as AppInfo | null,
   health: null as Health | null,
   running: null as Action | null,
+  queue: [] as Array<{ action: Action; consent: boolean }>,
+  failures: [] as Array<{ action: Action; at: string; code: string }>,
+  cancelling: false,
   log: [] as string[],
   logFilter: '',
   settings: null as { exists: boolean; value?: HostSettings } | null,
@@ -375,15 +395,21 @@ const TABS: TabDef[] = [
   { id: 'overview', group: 'host', icon: 'M3 12l9-8 9 8v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', render: renderOverview },
   { id: 'setup', group: 'host', icon: 'M12 2l2.4 6.9H22l-6 4.6 2.3 7-6.3-4.5-6.3 4.5 2.3-7-6-4.6h7.6z', render: renderSetup },
   { id: 'logs', group: 'host', icon: 'M4 5h16M4 10h16M4 15h10M4 20h7', render: renderLogs },
-  { id: 'settings', group: 'host', icon: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4', render: renderHostSettings },
-  { id: 'preferences', group: 'app', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 13a4 4 0 0 0 8 0', render: renderPreferences },
-  { id: 'appearance', group: 'app', icon: 'M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-1-2 0-3 4 0 5-1 2-3 2-4a9 9 0 0 0-9-8z', render: renderAppearance },
+  { id: 'confusion', group: 'host', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h0', render: renderConfusion },
+  { id: 'settings', group: 'app', icon: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4', render: renderSettingsArea },
   { id: 'changelog', group: 'app', icon: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h4', render: renderChangelog },
 ];
 const ALL_IDS = TABS.map((tab) => tab.id);
 
+// Host settings, Preferences and Appearance were three tabs; they are now groups inside one Settings tab.
+type SettingsPage = 'host' | 'preferences' | 'appearance';
+const SETTINGS_PAGE_KEY = 'material-gitlab-host.settings-page.v1';
+let settingsPage: SettingsPage = (['host', 'preferences', 'appearance'] as const).find((page) => page === localStorage.getItem(SETTINGS_PAGE_KEY)) ?? 'host';
+const MERGED_INTO_SETTINGS: Record<string, SettingsPage> = { preferences: 'preferences', appearance: 'appearance' };
+
 function reconcileTabs(): void {
   const tabs = prefs.tabs;
+  if (MERGED_INTO_SETTINGS[tabs.active]) { settingsPage = MERGED_INTO_SETTINGS[tabs.active]; tabs.active = 'settings'; }
   // Fresh install: everything open in page order. Update: only never-seen tabs open.
   const known = new Set(tabs.seen);
   tabs.order = [...tabs.order.filter((id) => ALL_IDS.includes(id)), ...ALL_IDS.filter((id) => !tabs.order.includes(id))];
@@ -400,6 +426,12 @@ function tabLabel(id: string): string {
   return t(`tab.${id}`);
 }
 function activate(id: string, focusSelector?: string): void {
+  const [base, page] = id.split(':');
+  if (MERGED_INTO_SETTINGS[base] || base === 'settings') {
+    settingsPage = MERGED_INTO_SETTINGS[base] ?? ((page as SettingsPage) || settingsPage);
+    try { localStorage.setItem(SETTINGS_PAGE_KEY, settingsPage); } catch { /* storage blocked */ }
+    id = 'settings';
+  }
   if (prefs.tabs.closed.includes(id)) prefs.tabs.closed = prefs.tabs.closed.filter((x) => x !== id);
   prefs.tabs.active = id;
   save();
@@ -677,8 +709,13 @@ function actionLabel(action: Action): string {
 // ---- Running actions -----------------------------------------------------------------------
 async function run(action: Action, consent = false): Promise<RunResult> {
   if (state.running) {
-    toast(t('run.busy'), 'error');
-    return { ok: false, error: 'busy' };
+    const last = state.queue.length ? state.queue[state.queue.length - 1].action : state.running;
+    if (state.running !== action && !state.queue.some((item) => item.action === action)) {
+      state.queue.push({ action, consent });
+      toast(t('run.queued', { action: actionLabel(action), after: actionLabel(last) }));
+      render();
+    }
+    return { ok: false, error: 'queued' };
   }
   state.running = action;
   state.log.push(`\n> ${actionLabel(action)} (${new Date().toLocaleTimeString()})\n`);
@@ -689,15 +726,32 @@ async function run(action: Action, consent = false): Promise<RunResult> {
   else if (result.error === 'busy') toast(t('run.busy'), 'error');
   else if (result.ok) toast(t('run.ok', { action: actionLabel(action) }), 'ok');
   else toast(t('run.fail', { action: actionLabel(action), code: result.code ?? '?' }), 'error');
+  const wasCancelled = state.cancelling;
+  state.cancelling = false;
+  if (!result.ok && !wasCancelled) {
+    state.failures.unshift({ action, at: new Date().toLocaleTimeString(), code: String(result.code ?? result.error ?? '?') });
+    state.failures = state.failures.slice(0, 20);
+  }
   if (result.health) state.health = result.health;
   if (action === 'start' && result.ok) {
     state.setupRan = true;
     await refreshInfo();
     await run('health');
+    drainQueue();
     return result;
   }
   render();
+  drainQueue();
   return result;
+}
+
+function drainQueue(): void {
+  if (state.running) return;
+  const next = state.queue.shift();
+  if (next) void run(next.action, next.consent);
+}
+function isPending(action: Action): boolean {
+  return state.running === action || state.queue.some((item) => item.action === action);
 }
 
 async function refreshInfo(): Promise<void> {
@@ -773,11 +827,11 @@ function renderOverview(): HTMLElement {
         type: 'button',
         class: 'filled-btn big',
         id: 'start-btn',
-        disabled: Boolean(busy),
+        disabled: isPending('start'),
         'aria-describedby': 'first-start-note',
         onclick: () => run('start', prefs.setup.installDocker || prefs.setup.firewall),
       }, t('ov.start')),
-      h('button', { type: 'button', class: 'tonal-btn', id: 'stop-btn', disabled: Boolean(busy), onclick: () => run('stop') }, t('ov.stop')),
+      h('button', { type: 'button', class: 'tonal-btn', id: 'stop-btn', disabled: isPending('stop'), onclick: () => run('stop') }, t('ov.stop')),
       h('button', {
         type: 'button',
         class: 'tonal-btn',
@@ -786,7 +840,7 @@ function renderOverview(): HTMLElement {
         'aria-describedby': address ? undefined : 'open-why',
         onclick: () => address && host.openExternal(address),
       }, t('ov.open')),
-      h('button', { type: 'button', class: 'text-btn', id: 'health-btn', disabled: Boolean(busy), onclick: () => run('health') }, t('ov.check')),
+      h('button', { type: 'button', class: 'text-btn', id: 'health-btn', disabled: isPending('health'), onclick: () => run('health') }, t('ov.check')),
     ),
     !address ? h('p', { class: 'muted small', id: 'open-why' }, t('ov.openDisabled')) : null,
     h('p', { class: 'muted small', id: 'first-start-note' }, t('ov.firstStart')),
@@ -813,7 +867,7 @@ function renderProgress(action: Action): HTMLElement {
     h('div', { class: 'progress__head' },
       h('span', { class: 'spinner', 'aria-hidden': 'true' }),
       h('strong', {}, t('ov.busy', { action: actionLabel(action) })),
-      h('button', { type: 'button', class: 'text-btn', onclick: async () => { if (await host.cancel()) toast(t('run.cancelled')); } }, t('ov.cancel')),
+      h('button', { type: 'button', class: 'text-btn', onclick: async () => { state.cancelling = true; if (await host.cancel()) toast(t('run.cancelled')); else state.cancelling = false; } }, t('ov.cancel')),
     ),
     done.length ? h('ol', { class: 'steps' }, ...done.map((s, i) => h('li', { class: i === done.length - 1 ? 'steps__now' : '' }, s))) : null,
     h('code', { class: 'live', id: 'live-line' }, lastLine()),
@@ -831,7 +885,7 @@ function renderSetup(): HTMLElement {
   else if (step === 1) body = renderConsent();
   else if (step === 2) body = h('div', {},
     h('p', {}, t('setup.s3.body')),
-    h('button', { type: 'button', class: 'filled-btn', disabled: Boolean(state.running), onclick: () => run('start', prefs.setup.installDocker || prefs.setup.firewall) }, t('ov.start')),
+    h('button', { type: 'button', class: 'filled-btn', disabled: isPending('start'), onclick: () => run('start', prefs.setup.installDocker || prefs.setup.firewall) }, t('ov.start')),
     state.running ? renderProgress(state.running) : null,
     !state.setupRan ? h('p', { class: 'muted small', id: 'needs-run' }, t('setup.needsRun')) : null,
   );
@@ -917,7 +971,7 @@ function renderLogs(): HTMLElement {
     h(
       'div',
       { class: 'actions' },
-      h('button', { type: 'button', class: 'tonal-btn', id: 'log-fetch', disabled: Boolean(state.running), onclick: () => run('logs') }, t('logs.fetch')),
+      h('button', { type: 'button', class: 'tonal-btn', id: 'log-fetch', disabled: isPending('logs'), onclick: () => run('logs') }, t('logs.fetch')),
       h('button', { type: 'button', class: 'text-btn', id: 'log-export', 'aria-describedby': 'export-note', onclick: () => host.exportLog(visibleLines().join('\r\n')) }, t('logs.export')),
       h('button', { type: 'button', class: 'text-btn', onclick: () => { state.log = []; renderLogLines(); } }, t('logs.clear')),
     ),
@@ -1247,11 +1301,11 @@ function commands(): Command[] {
     { label: t('up.check'), run: () => void host.checkUpdate() },
   );
   const settingCmds: Array<[string, string, string]> = [
-    ['set.hostname', 'settings', '#env-hostname'],
-    ['set.httpPort', 'settings', '#env-httpPort'],
-    ['set.sshPort', 'settings', '#env-sshPort'],
-    ['set.memory', 'settings', '#env-memoryGb'],
-    ['set.cpus', 'settings', '#env-cpus'],
+    ['set.hostname', 'settings:host', '#env-hostname'],
+    ['set.httpPort', 'settings:host', '#env-httpPort'],
+    ['set.sshPort', 'settings:host', '#env-sshPort'],
+    ['set.memory', 'settings:host', '#env-memoryGb'],
+    ['set.cpus', 'settings:host', '#env-cpus'],
     ['pref.lang', 'preferences', '#pref-lang [aria-checked="true"]'],
     ['pref.funnyEn', 'preferences', '#pref-funnyEn'],
     ['pref.funnyYue', 'preferences', '#pref-funnyYue'],
@@ -1270,7 +1324,7 @@ function commands(): Command[] {
     ['ap.font', 'appearance', '#ap-font'],
   ];
   for (const [key, tab, sel] of settingCmds) {
-    list.push({ label: `${t(key)}  ·  ${tabLabel(tab)}`, run: () => { prefSearch = ''; activate(tab, sel); } });
+    list.push({ label: `${t(key)}  ·  ${tabLabel(tab.split(':')[0])}`, run: () => { prefSearch = ''; activate(tab, sel); } });
   }
   // Live controls in results: the language and theme can be flipped right here.
   for (const [lang, label] of [['en', 'English'], ['yue', '廣東話'], ['both', 'English · 廣東話']] as const) {
@@ -1386,6 +1440,58 @@ function applyDocument(): void {
   document.title = name;
   const timer = $('#timer');
   timer.hidden = !prefs.adhd.timer;
+}
+
+function renderSettingsArea(): HTMLElement {
+  const pages: Array<[SettingsPage, string, () => HTMLElement]> = [
+    ['host', 'set.title', renderHostSettings],
+    ['preferences', 'pref.title', renderPreferences],
+    ['appearance', 'ap.title', renderAppearance],
+  ];
+  const current = pages.find(([id]) => id === settingsPage) ?? pages[0];
+  const page = current[2]();
+  const pills = h('div', { class: 'pills', role: 'tablist', 'aria-label': t('set.groups') },
+    ...pages.map(([id, key]) => h('button', {
+      type: 'button',
+      role: 'tab',
+      class: `pill${id === current[0] ? ' pill--on' : ''}`,
+      'aria-selected': String(id === current[0]),
+      onclick: () => activate(`settings:${id}`),
+    }, t(key))));
+  page.prepend(pills);
+  return page;
+}
+
+function renderConfusion(): HTMLElement {
+  const running = state.running;
+  return h(
+    'section',
+    { class: 'page page--wide', 'aria-labelledby': 'cf-title' },
+    h('h1', { id: 'cf-title', 'aria-label': t('cf.label') }, '🐤'),
+    h('p', { class: 'lead' }, t('cf.title')),
+    h('div', { class: 'cf-grid' },
+      h('div', { class: 'field' },
+        h('h2', {}, t('cf.running')),
+        running ? renderProgress(running) : h('p', { class: 'muted' }, t('cf.idle'))),
+      h('div', { class: 'field' },
+        h('h2', {}, t('cf.queue')),
+        state.queue.length
+          ? h('ol', { class: 'cf-list' }, ...state.queue.map((item, i) => h('li', {},
+            h('span', {}, actionLabel(item.action), h('span', { class: 'muted small' }, ` · ${t('cf.after', { after: actionLabel(i === 0 ? running ?? item.action : state.queue[i - 1].action) })}`)),
+            h('button', { type: 'button', class: 'text-btn', onclick: () => { state.queue.splice(i, 1); render(); } }, t('cf.remove')))))
+          : h('p', { class: 'muted' }, t('cf.queueEmpty'))),
+      h('div', { class: 'field' },
+        h('h2', {}, t('cf.problems')),
+        state.failures.length
+          ? h('ul', { class: 'cf-list' }, ...state.failures.map((f) => h('li', {},
+            h('span', {}, t('cf.failed', { action: actionLabel(f.action), time: f.at, code: f.code })),
+            h('span', { class: 'row' },
+              h('button', { type: 'button', class: 'tonal-btn', onclick: () => run(f.action) }, t('cf.retry')),
+              h('button', { type: 'button', class: 'text-btn', onclick: () => activate('logs') }, t('cf.logs'))))))
+          : h('p', { class: 'muted' }, t('cf.noProblems')),
+        state.failures.length ? h('button', { type: 'button', class: 'text-btn', onclick: () => { state.failures = []; render(); } }, t('cf.clear')) : null),
+    ),
+  );
 }
 
 function render(): void {

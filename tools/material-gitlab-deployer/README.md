@@ -54,6 +54,8 @@ the packaged app running Docker on Windows.
   wording only.
 - Accessibility switches (high contrast, larger targets, reduce motion, always-on focus ring) and
   four separate focus helpers (focus view, lower stimulation, elapsed time, what is next).
+- One Settings tab with Host, Preferences and Appearance groups, and a 🐤 tab with what is
+  running, the queue of waiting actions, and failures with Try again.
 - Appearance: theme, density, any accent colour (HEX, RGB, HSL shown), text size, undo, reset and
   preset export. The window name can be changed without touching the installed identity.
 - Preferences export and import as JSON, an in-app changelog with date filter and search, corner

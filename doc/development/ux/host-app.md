@@ -19,7 +19,13 @@ Material GitLab container. It is a frameless Material 3 window around
 - Host files are copied to `%LOCALAPPDATA%\MaterialGitLabHost` on each launch, and `.env` there is
   never overwritten. `host.ps1` honors `MATERIAL_GITLAB_HOST_ROOT`, `MATERIAL_GITLAB_ASSUME_YES` and
   `MATERIAL_GITLAB_NO_BROWSER` for this.
-- The Host settings tab edits `GITLAB_HOSTNAME`, `GITLAB_HTTP_PORT`, `GITLAB_SSH_PORT`,
+- Pressing an action while another runs queues it instead of refusing it; the queue drains in order.
+  The 🐤 tab (its label is only the emoji; screen readers hear "Running jobs, queue and problems")
+  shows the running action with its steps, the queue with Remove, and failures since launch with
+  Try again and Open logs. A cancelled action is not counted as a failure.
+- The Settings tab holds three groups, Host, Preferences and Appearance, which used to be three
+  separate tabs. A saved tab or command palette entry that names an old tab opens its group.
+- The Host group of the Settings tab edits `GITLAB_HOSTNAME`, `GITLAB_HTTP_PORT`, `GITLAB_SSH_PORT`,
   `GITLAB_MEMORY_LIMIT` and `GITLAB_CPU_LIMIT` with validation in both the window and the main
   process. Every other `.env` line, including any root password line, is kept as is and never shown.
 

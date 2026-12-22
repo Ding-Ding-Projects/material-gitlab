@@ -404,3 +404,12 @@ body {
 :root[data-low-stim='true'] { --glow-a: transparent; --glow-b: transparent; }
 :root[data-low-stim='true'] .filled-btn.big::after, :root[data-motion='reduce'] .filled-btn.big::after { display: none; }
 @media (prefers-reduced-motion: reduce) { .filled-btn.big::after { display: none; } }
+
+/* Settings groups and the 🐤 tab. */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.pill { min-height: var(--target); padding: 0 18px; border-radius: 999px; border: 1px solid var(--glass-edge); background: transparent; color: var(--on-surface); font-weight: 600; cursor: pointer; }
+.pill:hover { background: var(--surface-low); }
+.pill--on { background: var(--on-surface); color: var(--surface); border-color: transparent; }
+.cf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--gap); align-items: start; }
+.cf-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.cf-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--outline-variant); }
