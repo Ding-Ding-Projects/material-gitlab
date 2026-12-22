@@ -62,3 +62,14 @@ test('the setup wizard offers the appliance image beside Docker', async () => {
   const classic = await readFile(new URL('../src/renderer/classic.css', import.meta.url), 'utf8');
   assert.ok(classic.includes('.targets'));
 });
+
+test('first account owner is said in setup, appliance guide, console and README', async () => {
+  const src = await app();
+  assert.match(src, /'setup\.owner':/);
+  assert.match(src, /id: 'setup-owner'/);
+  assert.match(src, /id: 'appliance-owner'/);
+  const boot = await readFile(new URL('../../../deploy/appliance/material-gitlab-firstboot.sh', import.meta.url), 'utf8');
+  assert.match(boot, /root is the first account and owns this GitLab/);
+  const readme = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
+  assert.match(readme, /first account owns GitLab/);
+});

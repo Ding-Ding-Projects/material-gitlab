@@ -159,6 +159,8 @@ docker exec -it material-gitlab grep 'Password:' /etc/gitlab/initial_root_passwo
 first reconfigure, so collect it now and change it after signing in. If you set
 `GITLAB_ROOT_PASSWORD` in `.env`, use that instead; the file will not exist.
 
+**The first account owns GitLab.** `root` is created first and is the administrator; it creates every other account and group.
+
 **Step 5. Sign in** at `http://<GITLAB_HOSTNAME>:<GITLAB_HTTP_PORT>` as `root`. Clone URLs use the
 port you set as `GITLAB_SSH_PORT` (default `2229`), because container port 22 is remapped so it
 never collides with the host's own SSH.
@@ -259,7 +261,7 @@ in the Docker route:
 sudo cat /etc/gitlab/initial_root_password
 ```
 
-**Check:** a password prints. Sign in as `root` and change it.
+**Check:** a password prints. Sign in as `root` and change it. `root` is the first account and owns this GitLab as its administrator.
 
 <details>
 <summary><b>Everyday operations</b></summary>

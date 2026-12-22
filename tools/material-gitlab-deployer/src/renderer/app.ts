@@ -203,6 +203,7 @@ const S: Record<string, Entry> = {
   'setup.s3': ['Start', 'Start', '開啟', '開工'],
   'setup.s3.body': ['Start GitLab now. You can follow progress here and in Logs.', 'Start GitLab now and watch it boot here or in Logs.', '而家開啟 GitLab，可以喺呢度或者記錄睇進度。', '而家開工，喺度或者記錄睇住佢起身。'],
   'setup.s4': ['Done', 'Done', '完成', '搞掂'],
+  'setup.owner': ['The first account, root, owns this GitLab: it is the administrator, and it creates every other account and group.', 'root is the first account and owns this GitLab: admin, and it makes everyone else.', '第一個帳戶 root 就係呢個 GitLab 嘅擁有人：佢係管理員，其他帳戶同群組都由佢開。', '第一個帳戶 root 就係老闆：管理員，其他人都係佢開。'],
   'setup.s4.body': ['GitLab is set up. Open it and sign in as root; the first password is in your GitLab data folder, never shown here.', 'All set. Open GitLab and sign in as root; the first password stays in your GitLab data folder, never in this window.', '設定完成。打開 GitLab 用 root 登入；第一次密碼喺 GitLab 資料夾，呢度唔會顯示。', '搞掂！打開 GitLab 用 root 登入，第一次密碼喺資料夾，呢度唔會出。'],
   'setup.back': ['Back', 'Back', '上一步', '上一步'],
   'setup.next': ['Next', 'Next', '下一步', '下一步'],
@@ -929,6 +930,7 @@ function renderSetup(): HTMLElement {
     appliance
       ? h('div', { class: 'field', id: 'appliance-guide' },
         h('p', {}, t('setup.appliance.steps')),
+        h('p', { class: 'owner-note', id: 'appliance-owner' }, t('setup.owner')),
         h('div', { class: 'actions' },
           h('button', { type: 'button', class: 'filled-btn', onclick: () => host.openExternal(APPLIANCE_RELEASES) }, t('setup.appliance.get')),
           h('button', { type: 'button', class: 'text-btn', onclick: () => pickTarget('docker') }, t('setup.appliance.back'))))
@@ -940,7 +942,7 @@ function renderSetup(): HTMLElement {
     state.running ? renderProgress(state.running) : null,
     !state.setupRan ? h('p', { class: 'muted small', id: 'needs-run' }, t('setup.needsRun')) : null,
   );
-  else body = h('p', {}, t('setup.s4.body'));
+  else body = h('div', {}, h('p', {}, t('setup.s4.body')), h('p', { class: 'owner-note', id: 'setup-owner' }, t('setup.owner')));
   const canNext = (step !== 2 || state.setupRan) && !(step === 0 && appliance);
   return h(
     'section',

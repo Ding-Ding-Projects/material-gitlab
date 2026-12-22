@@ -26,6 +26,7 @@ Material GitLab appliance
   Open GitLab:  http://$ADDRESS
   First sign-in: user root, password in /etc/gitlab/initial_root_password
                  (removed automatically 24 hours after the first reconfigure)
+  Owner:        root is the first account and owns this GitLab (administrator).
 
 ISSUE
 touch "$MARKER"
