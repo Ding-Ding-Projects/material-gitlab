@@ -24,6 +24,32 @@ let config: LocalGitLabConfig | undefined;
 let readiness: ReadinessResult | undefined;
 let busy = false;
 let message = 'Load the local configuration, then verify the existing instance.';
+// Material Symbols Rounded, filled, 24 px (Apache License 2.0, google/material-design-icons).
+const ICONS: Record<string, string> = {
+  link: 'M280-280q-83 0-141.5-58.5T80-480q0-83 58.5-141.5T280-680h120q17 0 28.5 11.5T440-640q0 17-11.5 28.5T400-600H280q-50 0-85 35t-35 85q0 50 35 85t85 35h120q17 0 28.5 11.5T440-320q0 17-11.5 28.5T400-280H280Zm80-160q-17 0-28.5-11.5T320-480q0-17 11.5-28.5T360-520h240q17 0 28.5 11.5T640-480q0 17-11.5 28.5T600-440H360Zm200 160q-17 0-28.5-11.5T520-320q0-17 11.5-28.5T560-360h120q50 0 85-35t35-85q0-50-35-85t-85-35H560q-17 0-28.5-11.5T520-640q0-17 11.5-28.5T560-680h120q83 0 141.5 58.5T880-480q0 83-58.5 141.5T680-280H560Z',
+  map: 'm574-129-214-75-186 72q-10 4-19.5 2.5T137-136q-8-5-12.5-13.5T120-169v-561q0-13 7.5-23t20.5-15l186-63q6-2 12.5-3t13.5-1q7 0 13.5 1t12.5 3l214 75 186-72q10-4 19.5-2.5T823-824q8 5 12.5 13.5T840-791v561q0 13-7.5 23T812-192l-186 63q-6 2-12.5 3t-13.5 1q-7 0-13.5-1t-12.5-3Zm-14-89v-468l-160-56v468l160 56Z',
+  history: 'M480-120q-126 0-223-76.5T131-392q-4-15 6-27.5t27-14.5q16-2 29 6t18 24q24 90 99 147t170 57q117 0 198.5-81.5T760-480q0-117-81.5-198.5T480-760q-69 0-129 32t-101 88h70q17 0 28.5 11.5T360-600q0 17-11.5 28.5T320-560H160q-17 0-28.5-11.5T120-600v-160q0-17 11.5-28.5T160-800q17 0 28.5 11.5T200-760v54q51-64 124.5-99T480-840q75 0 140.5 28.5t114 77q48.5 48.5 77 114T840-480q0 75-28.5 140.5t-77 114q-48.5 48.5-114 77T480-120Zm40-376 100 100q11 11 11 28t-11 28q-11 11-28 11t-28-11L452-452q-6-6-9-13.5t-3-15.5v-159q0-17 11.5-28.5T480-680q17 0 28.5 11.5T520-640v144Z',
+  open_in_new: 'M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h240q17 0 28.5 11.5T480-800q0 17-11.5 28.5T440-760H200v560h560v-240q0-17 11.5-28.5T800-480q17 0 28.5 11.5T840-440v240q0 33-23.5 56.5T760-120H200Zm560-584L416-360q-11 11-28 11t-28-11q-11-11-11-28t11-28l344-344H600q-17 0-28.5-11.5T560-800q0-17 11.5-28.5T600-840h200q17 0 28.5 11.5T840-800v200q0 17-11.5 28.5T800-560q-17 0-28.5-11.5T760-600v-104Z',
+  fact_check: 'M160-120q-33 0-56.5-23.5T80-200v-560q0-33 23.5-56.5T160-840h640q33 0 56.5 23.5T880-760v560q0 33-23.5 56.5T800-120H160Zm200-160q17 0 28.5-11.5T400-320q0-17-11.5-28.5T360-360H240q-17 0-28.5 11.5T200-320q0 17 11.5 28.5T240-280h120Zm222-193-29-29q-12-12-28-11.5T497-501q-11 12-11.5 28t11.5 28l57 57q12 12 28 12t28-12l142-142q12-12 12-28t-12-28q-12-12-28.5-12T695-586L582-473Zm-222 33q17 0 28.5-11.5T400-480q0-17-11.5-28.5T360-520H240q-17 0-28.5 11.5T200-480q0 17 11.5 28.5T240-440h120Zm0-160q17 0 28.5-11.5T400-640q0-17-11.5-28.5T360-680H240q-17 0-28.5 11.5T200-640q0 17 11.5 28.5T240-600h120Z',
+  save: 'M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h447q16 0 30.5 6t25.5 17l114 114q11 11 17 25.5t6 30.5v447q0 33-23.5 56.5T760-120H200Zm280-120q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35ZM280-560h280q17 0 28.5-11.5T600-600v-80q0-17-11.5-28.5T560-720H280q-17 0-28.5 11.5T240-680v80q0 17 11.5 28.5T280-560Z',
+  check_circle: 'm424-408-86-86q-11-11-28-11t-28 11q-11 11-11 28t11 28l114 114q12 12 28 12t28-12l226-226q11-11 11-28t-11-28q-11-11-28-11t-28 11L424-408Zm56 328q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z',
+  error: 'M480-280q17 0 28.5-11.5T520-320q0-17-11.5-28.5T480-360q-17 0-28.5 11.5T440-320q0 17 11.5 28.5T480-280Zm0-160q17 0 28.5-11.5T520-480v-160q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640v160q0 17 11.5 28.5T480-440Zm0 360q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z',
+  delete_sweep: 'M200-200q-33 0-56.5-23.5T120-280v-360q-17 0-28.5-11.5T80-680q0-17 11.5-28.5T120-720h120v-20q0-17 11.5-28.5T280-780h80q17 0 28.5 11.5T400-740v20h120q17 0 28.5 11.5T560-680q0 17-11.5 28.5T520-640v360q0 33-23.5 56.5T440-200H200Zm440-40q-17 0-28.5-11.5T600-280q0-17 11.5-28.5T640-320h80q17 0 28.5 11.5T760-280q0 17-11.5 28.5T720-240h-80Zm0-160q-17 0-28.5-11.5T600-440q0-17 11.5-28.5T640-480h160q17 0 28.5 11.5T840-440q0 17-11.5 28.5T800-400H640Zm0-160q-17 0-28.5-11.5T600-600q0-17 11.5-28.5T640-640h200q17 0 28.5 11.5T880-600q0 17-11.5 28.5T840-560H640Z',
+  style: 'm159-168-34-14q-31-13-41.5-45t3.5-63l72-156v278Zm160 88q-33 0-56.5-23.5T239-160v-240l106 294q3 7 6 13.5t8 12.5h-40Zm206-4q-32 12-62-3t-42-47L243-622q-12-32 2-62.5t46-41.5l302-110q32-12 62 3t42 47l178 488q12 32-2 62.5T827-194L525-84Zm-86-476q17 0 28.5-11.5T479-600q0-17-11.5-28.5T439-640q-17 0-28.5 11.5T399-600q0 17 11.5 28.5T439-560Z',
+};
+const icon = (name: string): string => `<svg class="icon" viewBox="0 -960 960 960" aria-hidden="true"><path d="${ICONS[name]}" /></svg>`;
+
+// Classic look: swaps the Material stylesheet for plain system controls with no animation.
+const LOOK_KEY = 'material-gitlab-instant.classic-look.v1';
+let classic = (() => { try { return localStorage.getItem(LOOK_KEY) === '1'; } catch { return false; } })();
+function applyLook(): void {
+  const link = document.getElementById('look-css');
+  const sheet = classic ? './classic.css' : './styles.css';
+  if (link && link.getAttribute('href') !== sheet) link.setAttribute('href', sheet);
+  document.documentElement.dataset.look = classic ? 'classic' : 'material';
+}
+applyLook();
+
 type View = 'connect' | 'plan' | 'activity';
 let view: View = 'connect';
 
@@ -94,9 +120,9 @@ async function openVerified(): Promise<void> {
   busy = false; render();
 }
 
-function navItem(id: View, label: string, count?: number): string {
+function navItem(id: View, label: string, iconName: string, count?: number): string {
   const current = view === id;
-  return `<button class="nav-item${current ? ' active' : ''}" type="button" data-view="${id}"${current ? ' aria-current="page"' : ''}><span>${label}</span>${count === undefined ? '' : `<span class="nav-count">${count}</span>`}</button>`;
+  return `<button class="nav-item${current ? ' active' : ''}" type="button" data-view="${id}"${current ? ' aria-current="page"' : ''}>${icon(iconName)}<span>${label}</span>${count === undefined ? '' : `<span class="nav-count">${count}</span>`}</button>`;
 }
 
 function renderConnect(): string {
@@ -105,7 +131,7 @@ function renderConnect(): string {
   const originInvalid = readiness?.state === 'invalid';
   const originError = originInvalid ? `<p id="origin-error" class="m3-field__support m3-field__support--error" role="alert">${escapeHtml(readiness?.reason ?? 'Enter a valid loopback HTTP(S) origin.')}</p>` : '';
   const openWhy = ready ? '' : `<p class="why" id="open-why">${busy ? 'Waiting for the current check to finish.' : 'Available once the readiness check in step 1 passes.'}</p>`;
-  return `<header class="topbar"><div><p class="eyebrow">Opens a GitLab that is already running</p><h1>Open your local GitLab</h1><p class="subtitle">This window only reads readiness and opens an existing local instance. It never deploys, starts, or configures GitLab; the Material GitLab Host app does that.</p></div><div class="status status-${statusClass()}" role="status"><span aria-hidden="true">●</span> ${stateLabel()}</div></header><div class="grid"><section class="card onboarding"><p class="step">Step 1 · Address</p><h2>Where is your local GitLab?</h2><p class="hint">Use a loopback HTTP(S) origin you already control. Credentials, query strings, fragments, and non-loopback hosts are rejected by the local bridge.</p><div class="field m3-field"><label class="m3-field__label" for="origin">GitLab origin</label><input id="origin" type="url" value="${origin}" placeholder="http://127.0.0.1:8080" autocomplete="url" aria-describedby="origin-support${originInvalid ? ' origin-error' : ''}" aria-invalid="${originInvalid}" /><p id="origin-support" class="m3-field__support">Enter the loopback origin only, for example http://127.0.0.1:8080.</p>${originError}</div><div class="actions"><button id="save" class="button secondary" type="button">Save address</button><button id="verify" class="button" type="button" ${config && !busy ? '' : 'disabled'}>Check it is ready</button></div><p class="message ${readiness && readiness.state !== 'ready' ? 'error' : ''}">${escapeHtml(message)}</p></section><section class="card open-card"><p class="step">Step 2 · Open</p><h2>Open the verified instance</h2><p class="hint">Readiness is checked again right before opening. Opening navigates to the configured origin only.</p><button id="open" class="button main" type="button" ${ready ? '' : 'disabled aria-describedby="open-why"'}>Open GitLab</button>${openWhy}</section></div><p class="boundary"><strong>Honest boundary:</strong> a verified state means only that <code>/-/readiness</code> returned HTTP 200 or 204. It is not proof of deployment, credentials, permissions, backups, or production safety.</p>`;
+  return `<header class="topbar"><div><p class="eyebrow">Opens a GitLab that is already running</p><h1>Open your local GitLab</h1><p class="subtitle">This window only reads readiness and opens an existing local instance. It never deploys, starts, or configures GitLab; the Material GitLab Host app does that.</p></div><div class="status status-${statusClass()}" role="status"><span aria-hidden="true">●</span> ${stateLabel()}</div></header><div class="grid"><section class="card onboarding"><p class="step">Step 1 · Address</p><h2>Where is your local GitLab?</h2><p class="hint">Use a loopback HTTP(S) origin you already control. Credentials, query strings, fragments, and non-loopback hosts are rejected by the local bridge.</p><div class="field m3-field"><label class="m3-field__label" for="origin">GitLab origin</label><input id="origin" type="url" value="${origin}" placeholder="http://127.0.0.1:8080" autocomplete="url" aria-describedby="origin-support${originInvalid ? ' origin-error' : ''}" aria-invalid="${originInvalid}" /><p id="origin-support" class="m3-field__support">Enter the loopback origin only, for example http://127.0.0.1:8080.</p>${originError}</div><div class="actions"><button id="save" class="button secondary" type="button">${icon('save')}Save address</button><button id="verify" class="button" type="button" ${config && !busy ? '' : 'disabled'}>${icon('fact_check')}Check it is ready</button></div><p class="message ${readiness && readiness.state !== 'ready' ? 'error' : ''}">${escapeHtml(message)}</p></section><section class="card open-card"><p class="step">Step 2 · Open</p><h2>Open the verified instance</h2><p class="hint">Readiness is checked again right before opening. Opening navigates to the configured origin only.</p><button id="open" class="button main" type="button" ${ready ? '' : 'disabled aria-describedby="open-why"'}>${icon('open_in_new')}Open GitLab</button>${openWhy}</section></div><p class="boundary"><strong>Honest boundary:</strong> a verified state means only that <code>/-/readiness</code> returned HTTP 200 or 204. It is not proof of deployment, credentials, permissions, backups, or production safety.</p>`;
 }
 
 function renderPlan(): string {
@@ -121,19 +147,20 @@ function renderPlan(): string {
 
 function renderActivity(): string {
   const items = activity.length
-    ? `<ul class="activity">${activity.map((entry) => `<li><span class="${entry.ok ? 'ok' : 'bad'}">${escapeHtml(entry.text)}</span><time datetime="${escapeHtml(entry.at)}">${escapeHtml(formatTime(entry.at))}</time></li>`).join('')}</ul>`
+    ? `<ul class="activity">${activity.map((entry) => `<li><span class="${entry.ok ? 'ok' : 'bad'}">${icon(entry.ok ? 'check_circle' : 'error')} ${escapeHtml(entry.text)}</span><time datetime="${escapeHtml(entry.at)}">${escapeHtml(formatTime(entry.at))}</time></li>`).join('')}</ul>`
     : '<p class="empty">Nothing yet. Saving an address, checking readiness and opening GitLab show up here.</p>';
-  const clear = activity.length ? '<div class="actions actions--after"><button id="clear-activity" class="button secondary" type="button">Clear activity</button></div>' : '';
+  const clear = activity.length ? `<div class="actions actions--after"><button id="clear-activity" class="button secondary" type="button">${icon('delete_sweep')}Clear activity</button></div>` : '';
   return `<header class="topbar"><div><p class="eyebrow">Kept on this computer, newest first</p><h1>Activity</h1><p class="subtitle">The last ${ACTIVITY_LIMIT} things this window did.</p></div></header>${items}${clear}`;
 }
 
 function render(): void {
   const body = view === 'plan' ? renderPlan() : view === 'activity' ? renderActivity() : renderConnect();
-  root.innerHTML = `<div class="app-shell"><aside class="rail"><div class="logo">GitLab Instant</div><p class="eyebrow">Local instance access</p><nav aria-label="Primary">${navItem('connect', 'Connect')}${navItem('plan', 'Deployment plan')}${navItem('activity', 'Activity', activity.length)}</nav></aside><section class="content">${body}</section></div>`;
+  root.innerHTML = `<div class="app-shell"><aside class="rail"><div class="logo">GitLab Instant</div><p class="eyebrow">Local instance access</p><nav aria-label="Primary">${navItem('connect', 'Connect', 'link')}${navItem('plan', 'Deployment plan', 'map')}${navItem('activity', 'Activity', 'history', activity.length)}</nav><div class="look"><button class="nav-item" type="button" id="classic-look" role="switch" aria-checked="${classic}">${icon('style')}<span>Classic look</span><span class="nav-count">${classic ? 'On' : 'Off'}</span></button></div></aside><section class="content">${body}</section></div>`;
   appRoot.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) => button.addEventListener('click', () => { view = button.dataset.view as View; render(); }));
   appRoot.querySelector<HTMLButtonElement>('#save')?.addEventListener('click', () => void saveConfig());
   appRoot.querySelector<HTMLButtonElement>('#verify')?.addEventListener('click', () => void verify());
   appRoot.querySelector<HTMLButtonElement>('#open')?.addEventListener('click', () => void openVerified());
+  appRoot.querySelector<HTMLButtonElement>('#classic-look')?.addEventListener('click', () => { classic = !classic; try { localStorage.setItem(LOOK_KEY, classic ? '1' : '0'); } catch { /* storage blocked */ } applyLook(); render(); });
   appRoot.querySelector<HTMLButtonElement>('#clear-activity')?.addEventListener('click', () => { activity = []; try { localStorage.removeItem(ACTIVITY_KEY); } catch { /* ignore */ } render(); });
 }
 

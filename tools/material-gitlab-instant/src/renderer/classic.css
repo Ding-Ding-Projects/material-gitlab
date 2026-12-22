@@ -1,0 +1,21 @@
+/* Classic look: plain system controls and fonts, no custom colours, shapes or animation.
+   Every page and control from the Material look is still here; only the styling is gone. */
+* { box-sizing: border-box; animation: none !important; transition: none !important; }
+body { margin: 0; font: 13px 'Segoe UI', Tahoma, system-ui, sans-serif; background: Canvas; color: CanvasText; }
+.app-shell { min-height: 100vh; display: grid; grid-template-columns: 180px 1fr; }
+.rail { border-right: 1px solid GrayText; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+nav { display: flex; flex-direction: column; gap: 2px; }
+.nav-item { display: flex; align-items: center; gap: 6px; text-align: left; }
+.nav-item.active { font-weight: bold; }
+.icon { width: 14px; height: 14px; fill: currentColor; }
+.look { margin-top: auto; }
+.content { padding: 12px 16px; max-width: 900px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.card { border: 1px solid GrayText; padding: 8px; margin-bottom: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.plan, .activity { list-style: none; margin: 0; padding: 0; }
+.plan div, .activity li { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid GrayText; padding: 4px 0; }
+.plan dd { margin: 0; }
+input { width: 100%; }
+.boundary, .why, .hint, .message { font-size: 12px; }
+@media (max-width: 760px) { .app-shell { grid-template-columns: 1fr; } }

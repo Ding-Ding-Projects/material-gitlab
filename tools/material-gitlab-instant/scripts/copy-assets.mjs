@@ -10,6 +10,7 @@ await mkdir(destination, { recursive: true });
 await cp(join(root, 'package.json'), join(root, 'dist', 'package.json'));
 await cp(join(source, 'index.html'), join(destination, 'index.html'));
 await cp(join(source, 'styles.css'), join(destination, 'styles.css'));
+await cp(join(source, 'classic.css'), join(destination, 'classic.css'));
 try {
   await access(join(source, 'assets'));
   await cp(join(source, 'assets'), join(destination, 'assets'), { recursive: true });

@@ -20,3 +20,15 @@ test('every navigation item opens a working page instead of a disabled placehold
   assert.match(renderer, /function renderPlan\(/);
   assert.match(renderer, /function renderActivity\(/);
 });
+
+test('the window can switch to a classic look with plain system controls, and icons are Material Symbols', () => {
+  const renderer = readFileSync(new URL('../app-dist/renderer/app.js', import.meta.url), 'utf8');
+  const classic = readFileSync(new URL('../app-dist/renderer/classic.css', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../app-dist/renderer/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="look-css"/);
+  assert.match(renderer, /classic \? '\.\/classic\.css' : '\.\/styles\.css'/);
+  assert.match(renderer, /id="classic-look" role="switch"/);
+  assert.match(classic, /animation: none !important; transition: none !important;/);
+  assert.doesNotMatch(classic, /var\(--|@keyframes|url\(/);
+  assert.match(renderer, /viewBox="0 -960 960 960"/);
+});
