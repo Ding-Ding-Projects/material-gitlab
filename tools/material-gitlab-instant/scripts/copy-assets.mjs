@@ -31,6 +31,6 @@ const listed = new Set(manifest.documents.map((d) => d.path.replace(/^docs\//, '
 const missing = onDisk.filter((f) => !listed.has(f));
 if (missing.length) throw new Error(`Offline docs: these articles are not in site/data/docs-manifest.json: ${missing.join(', ')}`);
 const docs = [];
-for (const d of manifest.documents) docs.push({ id: d.id, title: d.title, file: d.path.replace(/^docs\//, ''), body: await readFile(join(siteRoot, d.path), 'utf8') });
+for (const d of manifest.documents.filter((x) => x.path.endsWith('.md'))) docs.push({ id: d.id, title: d.title, file: d.path.replace(/^docs\//, ''), body: await readFile(join(siteRoot, d.path), 'utf8') });
 const renderer = (await readFile(join(siteRoot, 'src', 'markdown.js'), 'utf8')).replace(/^export /gm, '');
 await writeFile(join(destination, 'docs.js'), `window.MATERIAL_DOCS = ${JSON.stringify(docs)};\n(() => {\n${renderer}\nwindow.MaterialMarkdown = { markdownToHtml, articleHasOwnTitle, escapeHtml };\n})();\n`);

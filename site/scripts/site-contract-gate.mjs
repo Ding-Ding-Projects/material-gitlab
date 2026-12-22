@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { access, readFile } from 'node:fs/promises';
+import { access, readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -22,7 +22,11 @@ async function failures(overrides = {}) {
   if (!runtime.includes('createRegexBuilder') || !runtime.includes('querySelectorAll(\'select\')')) result.push('dropdown filters must own full regex builders');
   if (!runtime.includes('contextmenu') || !runtime.includes('data-context-builder')) result.push('context menus must own a regex builder');
   if (!config.includes("base: './'")) result.push('Vite base must be relative');
-  if (!Array.isArray(docs.documents) || docs.documents.length !== 29) result.push('docs manifest must contain 29 bundled articles');
+  // Every article file in docs/ must be listed, and nothing else: the count follows the folder.
+  const articleFiles = (await readdir(path.join(root, 'docs'))).filter((f) => f.endsWith('.md'));
+  const listedArticles = new Set((docs.documents ?? []).map((d) => d.path));
+  const unlisted = articleFiles.filter((f) => !listedArticles.has(`docs/${f}`));
+  if (!Array.isArray(docs.documents) || unlisted.length) result.push(`docs manifest must list every article in docs/; missing: ${unlisted.join(', ')}`);
   for (const article of docs.documents || []) {
     if (article.availability !== 'bundled') result.push(`article ${article.id} is not bundled`);
     try { await access(path.join(root, article.path)); } catch { result.push(`article path is missing: ${article.path}`); }
