@@ -168,3 +168,15 @@ test('Base64 toolkit: every variant round trips, strict errors give the exact of
   assert.equal(B.bytesToText(B.textToBytes('héllo', 'utf-16le'), 'utf-16le'), 'héllo');
   assert.equal((await B.sha256(B.textToBytes('abc', 'utf-8'))).slice(0, 8), 'ba7816bf');
 });
+
+test('Actions disabled: GitHub 422 says so, other errors stay ordinary', () => {
+  const { classifyActionsError } = require('../dist/core/building.js');
+  const org = classifyActionsError(422, JSON.stringify({ message: 'Actions has been disabled for this organization.' }), 'checking');
+  assert.equal(org.state, 'disabled');
+  assert.equal(org.scope, 'organization');
+  assert.equal(org.account, 'Ding-Ding-Projects');
+  assert.equal(org.message, 'Actions has been disabled for this organization.');
+  assert.equal(classifyActionsError(422, JSON.stringify({ message: 'Actions is disabled for this repository.' }), 'x').scope, 'repository');
+  assert.equal(classifyActionsError(422, JSON.stringify({ message: 'Validation Failed' }), 'x'), null);
+  assert.equal(classifyActionsError(500, JSON.stringify({ message: 'Actions has been disabled' }), 'x'), null);
+});

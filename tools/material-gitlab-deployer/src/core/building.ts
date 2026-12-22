@@ -17,6 +17,7 @@ export type BuildJob = { name: string; state: StepState; url: string; steps: Bui
 export type Building =
   | { state: 'none' }
   | { state: 'unknown'; reason: string }
+  | { state: 'disabled'; scope: 'user' | 'organization' | 'repository' | 'account'; account: string; message: string; doing: string; settingsUrl: string }
   | { state: 'building'; run: number; sha: string; title: string; startedAt: string; url: string; estimateMinutes: number | null; jobs: BuildJob[]; done: number; total: number; failedAt: string | null };
 
 export function stepState(status: string, conclusion: string | null): StepState {
@@ -68,4 +69,21 @@ export function summarize(run: ApiRun, jobs: ApiJob[], runs: ApiRun[]): Building
     total: out.reduce((a, j) => a + j.total, 0),
     failedAt: failed,
   };
+}
+
+/**
+ * GitHub says Actions is disabled for a user, an organization or a repository, most often as an
+ * HTTP 422. Returns the details to show, or null for every other error (which stays ordinary).
+ */
+export function classifyActionsError(status: number, body: string, doing: string): Building | null {
+  if (status !== 422 && status !== 403) return null;
+  let message = '';
+  try { message = String(JSON.parse(body)?.message ?? ''); } catch { message = body.slice(0, 300); }
+  if (!/actions\b[^.]*\b(is|are|has been|have been)\s+disabled/i.test(message)) return null;
+  const owner = BUILD_REPO.split('/')[0];
+  const scope = /organi[sz]ation/i.test(message) ? 'organization' : /repositor/i.test(message) ? 'repository' : /\buser\b/i.test(message) ? 'user' : 'account';
+  const account = scope === 'repository' ? BUILD_REPO : owner;
+  const settingsUrl = scope === 'repository' ? `https://github.com/${BUILD_REPO}/settings/actions` : scope === 'organization' ? `https://github.com/organizations/${owner}/settings/actions` : 'https://github.com/settings/billing';
+  // Only GitHub's own sentence is kept; no token or header ever reaches the window.
+  return { state: 'disabled', scope, account, message: message.replace(/\s+/g, ' ').slice(0, 300), doing, settingsUrl };
 }

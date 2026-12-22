@@ -27,7 +27,7 @@ type HostSettings = { hostname: string; httpPort: number; sshPort: number; memor
 type VocabResult = { ok: true; vocabulary: { schemaVersion: 1; entries: Record<string, string> }; headline: string } | { ok: false; error: string };
 type StepState = 'waiting' | 'running' | 'done' | 'failed' | 'skipped';
 type BuildJob = { name: string; state: StepState; url: string; steps: Array<{ name: string; state: StepState; url: string }>; done: number; total: number };
-type Building = { state: 'none' } | { state: 'unknown'; reason: string } | { state: 'building'; run: number; sha: string; title: string; startedAt: string; url: string; estimateMinutes: number | null; jobs: BuildJob[]; done: number; total: number; failedAt: string | null };
+type Building = { state: 'none' } | { state: 'unknown'; reason: string } | { state: 'disabled'; scope: string; account: string; message: string; doing: string; settingsUrl: string } | { state: 'building'; run: number; sha: string; title: string; startedAt: string; url: string; estimateMinutes: number | null; jobs: BuildJob[]; done: number; total: number; failedAt: string | null };
 type UpdateState = { state: 'idle' | 'checking' | 'current' | 'unavailable' | 'ready'; version?: string; detail?: string };
 type AppInfo = { version: string; platform: string; workDir: string; hasEnv: boolean; running: Action | null; update: UpdateState };
 type Health = { docker: string; container: string; address: string | null };
@@ -208,6 +208,19 @@ const S: Record<string, Entry> = {
   'b64.mismatch': ['Round trip failed: the decoded file does not match.', 'Round trip failed.', '來回驗證失敗：解碼出嚟唔一樣。', '驗證失敗。'],
   'b64.save': ['Save {name}', 'Save {name}', '儲存 {name}', '儲存 {name}'],
   'b64.detected': ['Detected type: {type} · {size} bytes', '{type} · {size} bytes', '偵測到類型：{type} · {size} 位元組', '{type} · {size} 位元組'],
+  'dm.title': ['GitHub Actions is disabled', 'GitHub Actions is off', 'GitHub Actions 停用咗', 'GitHub Actions 閂咗'],
+  'dm.account': ['Account', 'Account', '帳戶', '帳戶'],
+  'dm.scope': ['Disabled for', 'Off for', '停用範圍', '範圍'],
+  'dm.scope.user': ['a user', 'a user', '一個用戶', '用戶'],
+  'dm.scope.organization': ['an organization', 'an organization', '一個機構', '機構'],
+  'dm.scope.repository': ['a repository', 'a repository', '一個儲存庫', '儲存庫'],
+  'dm.scope.account': ['this account', 'this account', '呢個帳戶', '呢個帳戶'],
+  'dm.said': ['GitHub said', 'GitHub said', 'GitHub 話', 'GitHub 話'],
+  'dm.doing': ['What was happening', 'Was doing', '當時做緊', '當時做緊'],
+  'dm.fix': ['Builds and update notices pause until Actions is turned back on, often after a billing or spending limit is fixed.', 'Builds wait until Actions is back on, often a billing fix.', 'Actions 重新開返之前，建置同更新通知會暫停，通常係要處理帳單或者花費上限。', '要開返 Actions 先有建置，通常係帳單問題。'],
+  'dm.settings': ['Open Actions settings', 'Open settings', '打開 Actions 設定', '開設定'],
+  'dm.billing': ['Open billing', 'Billing', '打開帳單', '帳單'],
+  'dm.dismiss': ['Dismiss', 'Dismiss', '關閉', '閂咗佢'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -1007,6 +1020,7 @@ function renderComingSoon(): HTMLElement | null {
 }
 async function pollBuilding(): Promise<void> {
   try { state.building = await host.building(); } catch { state.building = { state: 'unknown', reason: 'ipc' }; }
+  renderDisabled();
   if (prefs.tabs.active === 'overview') render();
 }
 
@@ -1032,6 +1046,58 @@ function renderQuickAddress(): HTMLElement | null {
       h('input', { type: 'text', id: 'quick-hostname', placeholder: 'gitlab.local', value: quickHost, 'aria-invalid': quickBad ? 'true' : 'false', 'aria-describedby': quickBad ? 'quick-err' : undefined, oninput: (e: Event) => { quickHost = (e.target as HTMLInputElement).value; } }),
       h('button', { type: 'submit', class: 'filled-btn' }, t('set.save'))),
     quickBad ? h('p', { class: 'error', id: 'quick-err', role: 'alert' }, t('err.hostname')) : null);
+}
+
+// ---- GitHub Actions disabled: drumroll, cymbal crash, then the account on a card ------------
+let dmDismissed = '';
+function drumSounds(): void {
+  if (!soundAllowed()) return;
+  try {
+    audio ??= new AudioContext();
+    const ctx = audio;
+    const t0 = ctx.currentTime + 0.02;
+    const noise = (at: number, len: number, peak: number, hp: number) => {
+      const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const filter = ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = hp;
+      const gain = ctx.createGain();
+      const vol = (prefs.sound.volume / 100) * peak;
+      gain.gain.setValueAtTime(vol, at); gain.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      src.connect(filter).connect(gain).connect(ctx.destination); src.start(at); src.stop(at + len);
+    };
+    // Hits speed up from 8 to 30 a second over 2.4 s, then the crash.
+    let at = 0;
+    while (at < 2.4) { noise(t0 + at, 0.06, 0.18 + at * 0.05, 200); at += 1 / (8 + (22 * at) / 2.4); }
+    noise(t0 + 2.45, 1.6, 0.35, 3000);
+  } catch { /* no audio device */ }
+}
+function renderDisabled(): void {
+  const b = state.building;
+  const host$ = document.getElementById('dm-overlay');
+  if (b.state !== 'disabled' || dmDismissed === b.message) { host$?.remove(); return; }
+  if (host$) return;
+  const still = prefs.a11y.reduceMotion || prefs.adhd.lowStim || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const card = h('div', { class: 'dm-card', role: 'alertdialog', 'aria-labelledby': 'dm-title', 'aria-describedby': 'dm-said' },
+    h('h2', { id: 'dm-title' }, t('dm.title')),
+    h('dl', { class: 'dm-facts' },
+      h('dt', {}, t('dm.account')), h('dd', {}, b.account),
+      h('dt', {}, t('dm.scope')), h('dd', {}, t(`dm.scope.${b.scope}`)),
+      h('dt', {}, t('dm.said')), h('dd', { id: 'dm-said' }, b.message),
+      h('dt', {}, t('dm.doing')), h('dd', {}, b.doing)),
+    h('p', {}, t('dm.fix')),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'filled-btn', onclick: () => host.openExternal(b.settingsUrl) }, t('dm.settings')),
+      h('button', { type: 'button', class: 'tonal-btn', onclick: () => host.openExternal('https://github.com/settings/billing') }, t('dm.billing')),
+      h('button', { type: 'button', class: 'text-btn', id: 'dm-dismiss', onclick: () => { dmDismissed = b.message; renderDisabled(); } }, t('dm.dismiss'))));
+  const overlay = h('div', { class: `dm-overlay${still ? ' dm-overlay--still' : ''}`, id: 'dm-overlay' },
+    h('div', { class: 'dm-drum', 'aria-hidden': 'true' }, '🥁'),
+    h('div', { class: 'dm-flash', 'aria-hidden': 'true' }),
+    card);
+  document.body.append(overlay);
+  if (!still) drumSounds();
+  setTimeout(() => (document.getElementById('dm-dismiss') as HTMLElement | null)?.focus(), still ? 50 : 2900);
 }
 
 function renderOverview(): HTMLElement {

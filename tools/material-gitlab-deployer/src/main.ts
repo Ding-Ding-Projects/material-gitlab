@@ -14,7 +14,7 @@ import { readSettings, validateSettings, writeSettings } from './core/envFile';
 import { isNewer, parseReleases, versionOf } from './core/releases';
 import { validateVocabulary } from './core/vocabulary';
 import { LAUNCHER_DIR_NAME, addToPath, launcherScript, removeFromPath } from './core/pathLauncher';
-import { RUNS_API, jobsApi, pickBuilding, summarize, type Building } from './core/building';
+import { RUNS_API, classifyActionsError, jobsApi, pickBuilding, summarize, type Building } from './core/building';
 
 const RELEASES_API = 'https://api.github.com/repos/Ding-Ding-Projects/material-gitlab/releases?per_page=30';
 const RELEASE_PREFIX = 'material-gitlab-deployer-';
@@ -224,7 +224,10 @@ async function checkForUpdate(window: BrowserWindow | null): Promise<UpdateState
 // Public GitHub Actions data for the Windows release workflow; nothing is downloaded or installed.
 async function checkBuilding(): Promise<Building> {
   try {
-    const runs = JSON.parse((await fetchBuffer(RUNS_API, 15000)).toString('utf8')).workflow_runs ?? [];
+    const response = await fetch(RUNS_API, { signal: AbortSignal.timeout(15000) });
+    const body = await response.text();
+    if (!response.ok) return classifyActionsError(response.status, body, 'Checking GitHub Actions for a newer Windows build') ?? { state: 'unknown', reason: `http ${response.status}` };
+    const runs = JSON.parse(body).workflow_runs ?? [];
     // Any run still going is newer than the installed build, which came from a finished run.
     const live = pickBuilding(runs, '');
     if (!live) return { state: 'none' };
