@@ -3,12 +3,14 @@
 # GitLab package installed and a first-boot service that configures it for the machine's
 # address. Inputs are verified against their published checksums before use.
 #
-# Usage: build-image.sh <gitlab .deb> <output directory>
+# Usage: build-image.sh <gitlab .deb> <output directory> <folder of Debian 12 .debs it needs>
+# The guest has no network during the build, so dependencies come in as files.
 # Needs: libguestfs-tools, qemu-utils, zstd, curl, and a readable /boot/vmlinuz.
 set -euo pipefail
 
 DEB="$1"
 OUT="$2"
+DEBS="$3"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
@@ -26,12 +28,15 @@ virt-resize --expand /dev/sda1 "$WORK/$BASE" "$WORK/appliance.qcow2"
 
 cp "$DEB" "$WORK/gitlab.deb"
 export LIBGUESTFS_BACKEND=direct
-virt-customize -a "$WORK/appliance.qcow2" --network \
+tar -C "$DEBS" -cf "$WORK/debs.tar" .
+virt-customize -a "$WORK/appliance.qcow2" --no-network \
   --hostname material-gitlab \
-  --run-command 'apt-get update' \
-  --install 'curl,openssh-server,ca-certificates,tzdata,perl' \
+  --mkdir /root/debs \
+  --tar-in "$WORK/debs.tar:/root/debs" \
   --copy-in "$WORK/gitlab.deb:/root" \
-  --run-command 'DEBIAN_FRONTEND=noninteractive apt-get install -y /root/gitlab.deb && rm -f /root/gitlab.deb && apt-get clean' \
+  --run-command 'DEBIAN_FRONTEND=noninteractive dpkg -i --skip-same-version /root/debs/*.deb || DEBIAN_FRONTEND=noninteractive dpkg --configure -a' \
+  --run-command 'DEBIAN_FRONTEND=noninteractive dpkg -i /root/gitlab.deb' \
+  --run-command 'rm -rf /root/debs /root/gitlab.deb' \
   --upload "$HERE/material-gitlab-firstboot.sh:/usr/local/sbin/material-gitlab-firstboot" \
   --chmod '0755:/usr/local/sbin/material-gitlab-firstboot' \
   --upload "$HERE/material-gitlab-firstboot.service:/etc/systemd/system/material-gitlab-firstboot.service" \

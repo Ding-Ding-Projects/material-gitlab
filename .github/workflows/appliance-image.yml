@@ -41,15 +41,6 @@ jobs:
           # libguestfs boots a small appliance from the host kernel, which must be readable.
           sudo chmod 0644 /boot/vmlinuz-*
           if [ -e /dev/kvm ]; then sudo chmod 0666 /dev/kvm; fi
-          # libguestfs prefers passt for guest networking, which exits at once under sudo on
-          # these runners; without it libguestfs falls back to QEMU user networking.
-          sudo apt-get remove -y passt || true
-          # libguestfs hands the guest this runner's resolv.conf. Neither the systemd-resolved
-          # stub (127.0.0.53) nor the cloud's own resolver is reachable from inside the guest,
-          # so use public resolvers for the build.
-          sudo rm -f /etc/resolv.conf
-          printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee /etc/resolv.conf
-          getent hosts deb.debian.org
 
       - name: Download and verify the newest Omnibus package
         id: package
@@ -67,8 +58,20 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "deb=$RUNNER_TEMP/package/$deb" >> "$GITHUB_OUTPUT"
 
+      # The image is built without network access inside the guest, so every Debian package
+      # it needs (the GitLab package's dependencies and the first-boot tools) is fetched here,
+      # in a Debian 12 container that matches the image, and installed from files.
+      - name: Download the Debian packages the image needs
+        run: |
+          set -euo pipefail
+          deps=$(dpkg-deb -f '${{ steps.package.outputs.deb }}' Depends | tr ',' '\n' | sed -E 's/\(.*\)//; s/\|.*//; s/^ +| +$//g' | grep -v '^$' | tr '\n' ' ')
+          echo "GitLab package depends on: $deps"
+          mkdir -p "$RUNNER_TEMP/debs"
+          docker run --rm -v "$RUNNER_TEMP/debs:/out" debian:bookworm sh -c "apt-get update -q && apt-get install -y -q --download-only --no-install-recommends $deps openssh-server curl ca-certificates tzdata && cp /var/cache/apt/archives/*.deb /out/"
+          ls "$RUNNER_TEMP/debs" | wc -l
+
       - name: Build the appliance image
-        run: sudo -E deploy/appliance/build-image.sh '${{ steps.package.outputs.deb }}' "$RUNNER_TEMP/appliance"
+        run: sudo -E deploy/appliance/build-image.sh '${{ steps.package.outputs.deb }}' "$RUNNER_TEMP/appliance" "$RUNNER_TEMP/debs"
 
       - name: Publish one unique appliance release
         run: |
