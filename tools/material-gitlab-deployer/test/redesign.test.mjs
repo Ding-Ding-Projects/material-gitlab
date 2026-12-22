@@ -180,3 +180,18 @@ test('save folder can be chosen, copied with a check, reset, and GitLab volumes 
   const ps = await readFile(new URL('../../../deploy/windows/host.ps1', import.meta.url), 'utf8');
   assert.match(ps, /'--project-name', \$Project/);
 });
+
+test('the built window script never redeclares a name the preload exposes (that blanked the window)', async () => {
+  const preload = await readFile(new URL('../src/preload.ts', import.meta.url), 'utf8');
+  const exposed = [...preload.matchAll(/exposeInMainWorld\('([^']+)'/g)].map((m) => m[1]);
+  assert.ok(exposed.includes('host'));
+  for (const file of ['app.js', 'faq.js', 'docs.js', 'base64.js']) {
+    const js = await readFile(new URL(`../dist/renderer/${file}`, import.meta.url), 'utf8');
+    for (const name of exposed) assert.doesNotMatch(js, new RegExp(`^(?:const|let|class)\\s+${name}\\b`, 'm'), `${file} declares ${name}`);
+  }
+});
+
+test('style attributes go through the style object, which the page CSP allows', async () => {
+  const src = await app();
+  assert.match(src, /else if \(key === 'style'\) el\.style\.cssText = String\(value\);/);
+});

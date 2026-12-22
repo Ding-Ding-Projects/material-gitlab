@@ -37,7 +37,9 @@ type AppInfo = { version: string; platform: string; workDir: string; hasEnv: boo
 type Health = { docker: string; container: string; address: string | null };
 type RunResult = { ok: boolean; code?: number; error?: string; health?: Health };
 
-const host = (window as unknown as { host: HostApi }).host;
+// The preload exposes this as a read-only global named host. A top-level const of the same name
+// is a SyntaxError in a classic script and left the whole window blank, so only declare its type.
+declare const host: HostApi;
 
 // ---- Storage -------------------------------------------------------------------------------
 const STORE = 'material-gitlab-host.v1';
@@ -496,6 +498,8 @@ function h<K extends keyof HTMLElementTagNameMap>(
     if (value === undefined || value === null || value === false) continue;
     if (key.startsWith('on') && typeof value === 'function') el.addEventListener(key.slice(2), value as EventListener);
     else if (key === 'class') el.className = String(value);
+    // The page's CSP forbids style attributes; setting the style object is allowed.
+    else if (key === 'style') el.style.cssText = String(value);
     else if (key === 'value') (el as HTMLInputElement).value = String(value);
     else if (key === 'checked') (el as HTMLInputElement).checked = Boolean(value);
     else if (value === true) el.setAttribute(key, '');
