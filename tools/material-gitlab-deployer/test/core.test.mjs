@@ -144,3 +144,27 @@ test('personal vocabulary: validated in full, bounded, headline from the file', 
     assert.equal(validateVocabulary(bad).ok, false, bad.slice(0, 40));
   }
 });
+
+test('Base64 toolkit: every variant round trips, strict errors give the exact offset', async () => {
+  const { readFile: rf } = await import('node:fs/promises');
+  const src = await rf(new URL('../src/renderer/base64.js', import.meta.url), 'utf8');
+  const sandbox = {};
+  new Function('globalThis', 'window', 'TextEncoder', 'TextDecoder', 'crypto', src)(sandbox, sandbox, TextEncoder, TextDecoder, globalThis.crypto);
+  const B = sandbox.MaterialBase64;
+  const bytes = Uint8Array.from({ length: 1001 }, (_, i) => (i * 37) % 256);
+  for (const variant of ['standard', 'url', 'mime']) for (const pad of [true, false]) {
+    const text = B.encode(bytes, { variant, pad });
+    const back = B.decode(text, { variant, strict: variant === 'url' || pad });
+    assert.equal(back.ok, true, `${variant} ${pad}`);
+    assert.deepEqual([...back.bytes], [...bytes]);
+  }
+  assert.equal(B.encode(bytes), Buffer.from(bytes).toString('base64'));
+  assert.equal(B.encode(bytes, { variant: 'url', pad: false }), Buffer.from(bytes).toString('base64url'));
+  assert.deepEqual(B.decode('Zm9v!'), { ok: false, offset: 4, error: '"!" is not a Base64 character' });
+  assert.equal(B.decode('Zm8').ok, false);
+  assert.equal(B.decode('Zm 8', { strict: false }).ok, true);
+  assert.equal(B.parseDataUrl(B.buildDataUrl('text/plain', B.textToBytes('hi', 'utf-8'))).mime, 'text/plain');
+  assert.equal(B.sniff(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'image/png');
+  assert.equal(B.bytesToText(B.textToBytes('héllo', 'utf-16le'), 'utf-16le'), 'héllo');
+  assert.equal((await B.sha256(B.textToBytes('abc', 'utf-8'))).slice(0, 8), 'ba7816bf');
+});

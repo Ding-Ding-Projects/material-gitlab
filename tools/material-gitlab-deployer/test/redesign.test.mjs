@@ -160,3 +160,12 @@ test('offline docs: every site article is bundled with the shared renderer, sear
   const html = await readFile(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
   assert.ok(html.indexOf('docs.js') < html.indexOf('app.js'));
 });
+
+test('Tools tab carries the Base64 toolkit with text, file and data: URL modes', async () => {
+  const src = await app();
+  assert.match(src, /\{ id: 'tools', group: 'app', icon: ICONS\.handyman, render: renderTools \}/);
+  assert.match(src, /\[\['text', t\('b64\.text'\)\], \['file', t\('b64\.file'\)\], \['data', t\('b64\.data'\)\]\]/);
+  const html = await readFile(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
+  assert.ok(html.indexOf('base64.js') < html.indexOf('app.js'));
+  await readFile(new URL('../dist/renderer/base64.js', import.meta.url), 'utf8');
+});

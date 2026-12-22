@@ -179,6 +179,35 @@ const S: Record<string, Entry> = {
   'docs.bad': ['That pattern is not valid; showing every article.', 'Bad pattern; showing all.', '樣式唔啱，顯示全部文章。', '樣式唔啱。'],
   'docs.none': ['No article matches.', 'Nothing matches.', '冇文章符合。', '冇嘢啱。'],
   'docs.count': ['{n} of {total} articles', '{n}/{total}', '{total} 篇入面 {n} 篇', '{n}/{total}'],
+  'tab.tools': ['Tools', 'Tools', '工具', '工具'],
+  'b64.title': ['Base64 toolkit', 'Base64 toolkit', 'Base64 工具', 'Base64 工具'],
+  'b64.lead': ['Encode and decode text, files and data: URLs on this computer. Nothing is uploaded.', 'Base64 for text, files and data: URLs. All local.', '喺呢部電腦將文字、檔案同 data: 網址編碼同解碼，唔會上載。', '本機搞掂 Base64，唔上載。'],
+  'b64.text': ['Text', 'Text', '文字', '文字'],
+  'b64.file': ['File', 'File', '檔案', '檔案'],
+  'b64.data': ['data: URL', 'data: URL', 'data: 網址', 'data: 網址'],
+  'b64.encode': ['Encode', 'Encode', '編碼', '編碼'],
+  'b64.decode': ['Decode', 'Decode', '解碼', '解碼'],
+  'b64.variant': ['Variant', 'Variant', '格式', '格式'],
+  'b64.standard': ['Standard', 'Standard', '標準', '標準'],
+  'b64.url': ['URL-safe', 'URL-safe', 'URL 安全', 'URL 安全'],
+  'b64.mime': ['MIME (76 per line)', 'MIME', 'MIME（每行 76）', 'MIME'],
+  'b64.pad': ['Padding (=)', 'Padding', '補位（=）', '補位'],
+  'b64.strict': ['Strict decoding', 'Strict', '嚴格解碼', '嚴格'],
+  'b64.encoding': ['Text encoding', 'Encoding', '文字編碼', '編碼'],
+  'b64.input': ['Input', 'Input', '輸入', '輸入'],
+  'b64.output': ['Output', 'Output', '輸出', '輸出'],
+  'b64.copy': ['Copy output', 'Copy', '複製輸出', '複製'],
+  'b64.copied': ['Copied.', 'Copied!', '複製咗。', '複製咗！'],
+  'b64.error': ['Not valid Base64 at character {offset}: {why}.', 'Bad at {offset}: {why}.', '第 {offset} 個字元唔係有效 Base64：{why}。', '第 {offset} 個字出事：{why}。'],
+  'b64.pick': ['Choose a file', 'Pick a file', '揀檔案', '揀檔'],
+  'b64.progress': ['{done} of {total} MB', '{done}/{total} MB', '{total} MB 入面 {done} MB', '{done}/{total} MB'],
+  'b64.pause': ['Pause', 'Pause', '暫停', '暫停'],
+  'b64.resume': ['Resume', 'Resume', '繼續', '繼續'],
+  'b64.cancel': ['Cancel', 'Cancel', '取消', '取消'],
+  'b64.verified': ['Round trip verified: SHA-256 {hash} matches.', 'Verified, SHA-256 matches.', '來回驗證成功：SHA-256 {hash} 一致。', '驗證咗，SHA-256 一樣。'],
+  'b64.mismatch': ['Round trip failed: the decoded file does not match.', 'Round trip failed.', '來回驗證失敗：解碼出嚟唔一樣。', '驗證失敗。'],
+  'b64.save': ['Save {name}', 'Save {name}', '儲存 {name}', '儲存 {name}'],
+  'b64.detected': ['Detected type: {type} · {size} bytes', '{type} · {size} bytes', '偵測到類型：{type} · {size} 位元組', '{type} · {size} 位元組'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -489,6 +518,7 @@ const ICONS = {
   keep: 'M640-760v280l68 68q6 6 9 13.5t3 15.5v23q0 17-11.5 28.5T680-320H520v223q0 8-3 15.5T508-68l-14 14q-6 6-14 6t-14-6l-14-14q-6-6-9-13.5T440-97v-223H280q-17 0-28.5-11.5T240-360v-23q0-8 3-15.5t9-13.5l68-68v-280q-17 0-28.5-11.5T280-800q0-17 11.5-28.5T320-840h320q17 0 28.5 11.5T680-800q0 17-11.5 28.5T640-760Z',
   push_pin: 'm16 12 2 2v2h-5v6l-1 1-1-1v-6H6v-2l2-2V5H7V3h10v2h-1Z',
   receipt_long: 'M240-80q-50 0-85-35t-35-85v-80q0-17 11.5-28.5T160-320h80v-536q0-7 6-9.5t11 2.5l29 29q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l29-29q5-5 11-2.5t6 9.5v656q0 50-35 85t-85 35H240Zm480-80q17 0 28.5-11.5T760-200v-560H320v440h320q17 0 28.5 11.5T680-280v80q0 17 11.5 28.5T720-160ZM400-680h160q17 0 28.5 11.5T600-640q0 17-11.5 28.5T560-600H400q-17 0-28.5-11.5T360-640q0-17 11.5-28.5T400-680Zm0 120h160q17 0 28.5 11.5T600-520q0 17-11.5 28.5T560-480H400q-17 0-28.5-11.5T360-520q0-17 11.5-28.5T400-560Zm280-40q-17 0-28.5-11.5T640-640q0-17 11.5-28.5T680-680q17 0 28.5 11.5T720-640q0 17-11.5 28.5T680-600Zm0 120q-17 0-28.5-11.5T640-520q0-17 11.5-28.5T680-560q17 0 28.5 11.5T720-520q0 17-11.5 28.5T680-480Z',
+  handyman: 'M754-81q-8 0-15-2.5T726-92L522-296q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l85-85q6-6 13-8.5t15-2.5q8 0 15 2.5t13 8.5l204 204q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13l-85 85q-6 6-13 8.5T754-81Zm-549 1q-8 0-15.5-3T176-92l-84-84q-6-6-9-13.5T80-205q0-8 3-15t9-13l212-212h85l34-34-165-165h-57L80-765l113-113 121 121v57l165 165 116-116-43-43 56-56H495l-28-28 142-142 28 28v113l56-56 142 142q17 17 26 38.5t9 45.5q0 24-9 46t-26 39l-85-85-56 56-42-42-207 207v84L233-92q-6 6-13 9t-15 3Z',
   menu_book: 'M520-278q44-21 88.5-31.5T700-320q36 0 70.5 6t69.5 18v-396q-33-14-68.5-21t-71.5-7q-47 0-93 12t-87 36v394Zm-40 97q-14 0-26.5-3.5T430-194q-39-23-82-34.5T260-240q-42 0-82.5 11T100-198q-21 11-40.5-1T40-234v-482q0-11 5.5-21T62-752q47-23 96.5-35.5T260-800q58 0 113.5 15T480-740q51-30 106.5-45T700-800q52 0 101.5 12.5T898-752q11 5 16.5 15t5.5 21v482q0 23-19.5 35t-40.5 1q-37-20-77.5-31T700-240q-45 0-88 11.5T530-194q-11 6-23.5 9.5T480-181Zm80-428q0-9 6.5-18.5T581-640q29-10 58-15t61-5q20 0 39.5 2.5T778-651q9 2 15.5 10t6.5 18q0 17-11 25t-28 4q-14-3-29.5-4.5T700-600q-26 0-51 5t-48 13q-18 7-29.5-1T560-609Zm0 220q0-9 6.5-18.5T581-420q29-10 58-15t61-5q20 0 39.5 2.5T778-431q9 2 15.5 10t6.5 18q0 17-11 25t-28 4q-14-3-29.5-4.5T700-380q-26 0-51 4.5T601-363q-18 7-29.5-.5T560-389Zm0-110q0-9 6.5-18.5T581-530q29-10 58-15t61-5q20 0 39.5 2.5T778-541q9 2 15.5 10t6.5 18q0 17-11 25t-28 4q-14-3-29.5-4.5T700-490q-26 0-51 5t-48 13q-18 7-29.5-1T560-499Z',
   remove: 'M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z',
   rocket_launch: 'M245-474q26-66 62.5-127T390-716l-52-11q-20-4-39 2t-33 20L140-579q-15 15-11.5 36t23.5 29l93 40Zm588-390q-106-5-201.5 41T461-702q-48 48-84.5 104T313-480q-5 13-5 26.5t10 23.5l125 125q10 10 23.5 10t26.5-5q62-27 118-63.5T715-448q75-75 121-170.5T877-820q0-8-4-16t-10-14q-6-6-14-10t-16-4ZM579-566q-23-23-23-56.5t23-56.5q23-23 56.5-23t56.5 23q23 23 23 56.5T692-566q-23 23-56.5 23T579-566Zm-92 334 40 93q8 20 29 24t36-11l126-126q14-14 20-33.5t2-39.5l-10-52q-55 46-115.5 82.5T487-232Zm-325-86q35-35 85-35.5t85 34.5q35 35 35 85t-35 85q-48 48-113.5 57T87-74q9-66 18.5-131.5T162-318Z',
@@ -505,6 +535,7 @@ const TABS: TabDef[] = [
   { id: 'logs', group: 'host', icon: ICONS.receipt_long, render: renderLogs },
   { id: 'confusion', group: 'host', icon: ICONS.help, render: renderConfusion },
   { id: 'settings', group: 'app', icon: ICONS.tune, render: renderSettingsArea },
+  { id: 'tools', group: 'app', icon: ICONS.handyman, render: renderTools },
   { id: 'docs', group: 'app', icon: ICONS.menu_book, render: renderDocs },
   { id: 'faq', group: 'app', icon: ICONS.help, render: renderFaq },
   { id: 'changelog', group: 'app', icon: ICONS.history, render: renderChangelog },
@@ -1829,6 +1860,100 @@ function renderSettingsArea(): HTMLElement {
     }, t(key))));
   page.prepend(pills);
   return page;
+}
+
+// ---- Tools: local Base64 toolkit (logic in base64.js) ---------------------------------------
+type B64 = {
+  encode(b: Uint8Array, o?: { variant?: string; pad?: boolean; lineLength?: number }): string;
+  decode(t: string, o?: { variant?: string; strict?: boolean }): { ok: true; bytes: Uint8Array } | { ok: false; offset: number; error: string };
+  textToBytes(t: string, enc: string): Uint8Array; bytesToText(b: Uint8Array, enc: string): string;
+  buildDataUrl(mime: string, b: Uint8Array): string; parseDataUrl(u: string): { ok: true; mime: string; bytes: Uint8Array } | { ok: false; error: string; offset?: number };
+  sniff(b: Uint8Array): string; sha256(b: Uint8Array): Promise<string>;
+};
+const B64 = (window as unknown as { MaterialBase64?: B64 }).MaterialBase64;
+const b64 = { mode: 'text' as 'text' | 'file' | 'data', dir: 'encode' as 'encode' | 'decode', variant: 'standard', pad: true, strict: true, encoding: 'utf-8', input: '', note: '', job: null as null | { name: string; done: number; total: number; paused: boolean; cancelled: boolean }, result: null as null | { url: string; name: string; info: string; verified: string; preview: string } };
+function b64Output(): { text: string; error: string } {
+  if (!B64 || !b64.input) return { text: '', error: '' };
+  try {
+    if (b64.mode === 'data') {
+      if (b64.dir === 'encode') return { text: B64.buildDataUrl('text/plain;charset=utf-8', B64.textToBytes(b64.input, 'utf-8')), error: '' };
+      const r = B64.parseDataUrl(b64.input);
+      return r.ok ? { text: `${r.mime}\n\n${B64.bytesToText(r.bytes, 'utf-8')}`, error: '' } : { text: '', error: r.error };
+    }
+    if (b64.dir === 'encode') return { text: B64.encode(B64.textToBytes(b64.input, b64.encoding), { variant: b64.variant, pad: b64.pad }), error: '' };
+    const r = B64.decode(b64.input, { variant: b64.variant, strict: b64.strict });
+    return r.ok ? { text: B64.bytesToText(r.bytes, b64.encoding), error: '' } : { text: '', error: t('b64.error', { offset: r.offset + 1, why: r.error }) };
+  } catch (e) { return { text: '', error: String((e as Error).message) }; }
+}
+async function b64File(file: File): Promise<void> {
+  if (!B64) return;
+  if (b64.result) URL.revokeObjectURL(b64.result.url);
+  b64.result = null;
+  const job = { name: file.name, done: 0, total: file.size, paused: false, cancelled: false };
+  b64.job = job; render();
+  const CHUNK = 3 * 1024 * 1024; // a multiple of 3, so chunks encode independently
+  const parts: BlobPart[] = [];
+  if (b64.dir === 'encode') {
+    for (let at = 0; at < file.size; at += CHUNK) {
+      while (job.paused && !job.cancelled) await new Promise((r) => setTimeout(r, 200));
+      if (job.cancelled) { b64.job = null; render(); return; }
+      parts.push(B64.encode(new Uint8Array(await file.slice(at, at + CHUNK).arrayBuffer()), { variant: b64.variant, pad: true }));
+      job.done = Math.min(file.size, at + CHUNK); render();
+    }
+    const out = new Blob(parts, { type: 'text/plain' });
+    const original = new Uint8Array(await file.arrayBuffer());
+    const back = B64.decode(await out.text(), { variant: b64.variant, strict: false });
+    const [a, b] = [await B64.sha256(original), back.ok ? await B64.sha256(back.bytes) : ''];
+    b64.result = { url: URL.createObjectURL(out), name: `${file.name}.b64`, info: t('b64.detected', { type: B64.sniff(original), size: file.size }), verified: a === b ? t('b64.verified', { hash: a.slice(0, 16) }) : t('b64.mismatch'), preview: '' };
+  } else {
+    const r = B64.decode(await file.text(), { variant: b64.variant, strict: b64.strict });
+    if (!r.ok) { b64.job = null; b64.note = t('b64.error', { offset: r.offset + 1, why: r.error }); playCue('invalid'); render(); return; }
+    job.done = file.size;
+    const type = B64.sniff(r.bytes);
+    const name = file.name.replace(/\.b64$/i, '') === file.name ? `${file.name}.bin` : file.name.replace(/\.b64$/i, '');
+    // Safe preview: images as data: URLs in an <img>, text as text. Nothing is ever run.
+    const preview = /^image\/(png|jpeg|gif|webp)$/.test(type) && r.bytes.length < 5e6 ? B64.buildDataUrl(type, r.bytes) : type === 'text/plain' ? B64.bytesToText(r.bytes.slice(0, 4000), 'utf-8') : '';
+    b64.result = { url: URL.createObjectURL(new Blob([r.bytes as BlobPart], { type })), name, info: t('b64.detected', { type, size: r.bytes.length }), verified: '', preview };
+  }
+  b64.job = null; b64.note = ''; playCue('ok'); render();
+}
+function renderTools(): HTMLElement {
+  const seg = (label: string, value: string, opts: Array<[string, string]>, set: (v: string) => void, id: string) => segmented(label, value, opts, (v) => { set(v); render(); }, id);
+  const out = b64.mode === 'file' ? { text: '', error: '' } : b64Output();
+  const job = b64.job;
+  return h('section', { class: 'page page--wide', 'aria-labelledby': 'tools-title' },
+    h('h1', { id: 'tools-title' }, t('b64.title')),
+    h('p', { class: 'lead' }, t('b64.lead')),
+    h('div', { class: 'field b64' },
+      seg(t('b64.title'), b64.mode, [['text', t('b64.text')], ['file', t('b64.file')], ['data', t('b64.data')]], (v) => { b64.mode = v as typeof b64.mode; }, 'b64-mode'),
+      seg(t('b64.encode'), b64.dir, [['encode', t('b64.encode')], ['decode', t('b64.decode')]], (v) => { b64.dir = v as typeof b64.dir; }, 'b64-dir'),
+      b64.mode !== 'data' ? seg(t('b64.variant'), b64.variant, [['standard', t('b64.standard')], ['url', t('b64.url')], ['mime', t('b64.mime')]], (v) => { b64.variant = v; }, 'b64-variant') : null,
+      b64.mode !== 'data' ? h('div', { class: 'row' },
+        b64.dir === 'encode' ? switchRow(t('b64.pad'), b64.pad, (v) => { b64.pad = v; render(); }, 'b64-pad') : switchRow(t('b64.strict'), b64.strict, (v) => { b64.strict = v; render(); }, 'b64-strict'),
+        b64.mode === 'text' ? h('label', { for: 'b64-encoding' }, t('b64.encoding'), h('select', { id: 'b64-encoding', onchange: (e: Event) => { b64.encoding = (e.target as HTMLSelectElement).value; render(); } },
+          ...[['utf-8', 'UTF-8'], ['utf-16le', 'UTF-16 LE'], ['latin1', 'Latin-1']].map(([v, l]) => h('option', { value: v, selected: b64.encoding === v }, l)))) : null) : null,
+      b64.mode === 'file'
+        ? h('div', {},
+          h('label', { class: 'filled-btn', for: 'b64-file' }, t('b64.pick')),
+          h('input', { type: 'file', id: 'b64-file', class: 'visually-hidden', onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void b64File(f); } }),
+          job ? h('div', { class: 'b64__job', role: 'status' },
+            h('div', { class: 'soon__bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': job.total, 'aria-valuenow': job.done }, h('span', { style: `width:${job.total ? Math.round((job.done / job.total) * 100) : 100}%` })),
+            h('p', { class: 'muted small' }, `${job.name} · ${t('b64.progress', { done: (job.done / 1e6).toFixed(1), total: (job.total / 1e6).toFixed(1) })}`),
+            h('button', { type: 'button', class: 'tonal-btn', onclick: () => { job.paused = !job.paused; render(); } }, job.paused ? t('b64.resume') : t('b64.pause')),
+            h('button', { type: 'button', class: 'text-btn', onclick: () => { job.cancelled = true; } }, t('b64.cancel'))) : null,
+          b64.note ? h('p', { class: 'error', role: 'alert' }, b64.note) : null,
+          b64.result ? h('div', { class: 'b64__result' },
+            h('p', {}, b64.result.info),
+            b64.result.verified ? h('p', { class: 'muted' }, b64.result.verified) : null,
+            b64.result.preview.startsWith('data:image/') ? h('img', { src: b64.result.preview, alt: b64.result.name, class: 'b64__preview' }) : b64.result.preview ? h('pre', { class: 'b64__preview' }, b64.result.preview) : null,
+            h('a', { class: 'filled-btn', href: b64.result.url, download: b64.result.name }, t('b64.save', { name: b64.result.name }))) : null)
+        : h('div', { class: 'b64__io' },
+          h('label', { for: 'b64-in' }, t('b64.input')),
+          h('textarea', { id: 'b64-in', rows: 8, spellcheck: 'false', oninput: (e: Event) => { b64.input = (e.target as HTMLTextAreaElement).value; const o = b64Output(); ($('#b64-out') as HTMLTextAreaElement).value = o.text; const err = $('#b64-err'); err.textContent = o.error; err.hidden = !o.error; } }, b64.input),
+          h('label', { for: 'b64-out' }, t('b64.output')),
+          h('textarea', { id: 'b64-out', rows: 8, readonly: true, spellcheck: 'false' }, out.text),
+          h('p', { class: 'error', id: 'b64-err', role: 'alert', hidden: !out.error }, out.error),
+          h('button', { type: 'button', class: 'tonal-btn', onclick: async () => { await navigator.clipboard.writeText(($('#b64-out') as HTMLTextAreaElement).value); toast(t('b64.copied'), 'ok'); } }, t('b64.copy')))));
 }
 
 // ---- Offline documentation (site/docs bundled at build time) -------------------------------
