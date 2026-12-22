@@ -37,7 +37,7 @@ the list rather than being deleted, but only the newest of each kind is ever sho
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `kind` | `"omnibus-package"` \| `"container-image"` | Which install route this entry describes. |
+| `kind` | `"omnibus-package"` \| `"container-image"` \| `"windows-app"` | Which install route this entry describes. |
 | `version` | string | The GitLab Omnibus version this release packaged, read from the repository's `VERSION` file at build time (for example `19.3.0-pre`). |
 | `commit` | string | The **full 40-character** lowercase hex commit SHA that was packaged (`git rev-parse HEAD` in the workflow). The card derives the displayed short SHA from this field; it is never stored separately, so there is only one place a commit identity can drift from the truth. |
 | `tag` | string | The exact GitHub release tag, `omnibus-<version>-<sha12>` (for example `omnibus-19.3.0-pre-abcdef012345`), where `<sha12>` is the first 12 characters of `commit`. |
@@ -131,3 +131,12 @@ missing `.deb` asset, a malformed digest, and so on — fails the whole manifest
 falls back to the same honest, no-download-control state it uses when `entries` is empty, and the
 exact validation reason is logged to the browser console so the mistake can be found and fixed. It
 never renders a partially-valid card, and it never guesses a missing field.
+
+## `windows-app` entries
+
+A `windows-app` entry is not committed by hand. `site/scripts/fetch-releases.mjs` adds it during the
+Pages build from the newest published, non-draft, non-prerelease `windows-*` release: `tag` and
+`version` are the release tag, `commit` is the release's full target SHA, and each `assets` row is a
+`*-Setup.exe` or `*-Portable.exe` asset with its size from the API and its SHA-256 from the release's
+own `SHA256SUMS.txt`. `image` is always `null`, and at least one asset must end in `.exe`. When the
+API cannot be reached or the release is incomplete, the build keeps the committed file unchanged.
