@@ -56,6 +56,8 @@ the packaged app running Docker on Windows.
   four separate focus helpers (focus view, lower stimulation, elapsed time, what is next).
 - One Settings tab with Host, Preferences and Appearance groups, and a 🐤 tab with what is
   running, the queue of waiting actions, and failures with Try again.
+- A Classic look switch (Appearance, the command palette) that swaps every Material style for plain
+  system controls with no animation to save memory; every feature stays.
 - Appearance: theme, density, any accent colour (HEX, RGB, HSL shown), text size, undo, reset and
   preset export. The window name can be changed without touching the installed identity.
 - Preferences export and import as JSON, an in-app changelog with date filter and search, corner

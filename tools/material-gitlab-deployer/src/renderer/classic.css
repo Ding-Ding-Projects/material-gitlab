@@ -1,0 +1,41 @@
+/* Classic look: plain system controls and fonts, no custom colours, shapes or animation.
+   Every element and feature from the Material look is still here; only the styling is gone. */
+* { box-sizing: border-box; animation: none !important; transition: none !important; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px 'Segoe UI', Tahoma, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; background: Canvas; color: CanvasText; }
+.skip { position: absolute; left: -999px; } .skip:focus { left: 8px; top: 4px; z-index: 50; background: Canvas; }
+.visually-hidden, .titlebar__search-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.titlebar { -webkit-app-region: drag; display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 8px; border-bottom: 1px solid GrayText; flex: none; }
+.titlebar button { -webkit-app-region: no-drag; }
+.titlebar__search { margin: 0 auto; }
+.titlebar__search svg, .wc svg, .tab__icon, .pin__icon { width: 14px; height: 14px; fill: currentColor; }
+.titlebar__controls { display: flex; height: 100%; }
+.wc { width: 40px; }
+.shell { flex: 1; display: flex; min-height: 0; }
+.strip { width: 200px; flex: none; overflow-y: auto; border-right: 1px solid GrayText; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.strip__list { display: flex; flex-direction: column; }
+.strip__tools { margin-top: auto; display: flex; flex-direction: column; }
+.tab { display: flex; align-items: center; }
+.tab__main { flex: 1; display: flex; align-items: center; gap: 6px; text-align: left; }
+.tab--active .tab__main { font-weight: bold; }
+.main { flex: 1; overflow-y: auto; }
+.page { max-width: 900px; padding: 12px 16px 40px; display: flex; flex-direction: column; gap: 10px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; }
+.stat, .field, .pref, .consent, .progress, .rx, .bulk, .dimsum { border: 1px solid GrayText; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.actions, .row, .pills, .searchbar, .rx__pieces { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.cf-list, .changelog { list-style: none; margin: 0; padding: 0; }
+.log { max-height: 60vh; overflow: auto; white-space: pre-wrap; border: 1px solid GrayText; padding: 6px; }
+.toasts { position: fixed; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 40; }
+.toast { display: flex; gap: 6px; align-items: center; border: 1px solid GrayText; background: Canvas; padding: 4px 8px; }
+.palette { position: fixed; inset: 0; z-index: 60; display: grid; justify-items: center; align-items: start; padding-top: 10vh; }
+.palette__scrim { position: absolute; inset: 0; background: rgb(0 0 0 / 0.3); }
+.palette__card { position: relative; width: min(560px, 90vw); max-height: 70vh; display: flex; flex-direction: column; background: Canvas; border: 1px solid GrayText; }
+.palette__card ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.palette__card li { display: flex; justify-content: space-between; padding: 4px 8px; cursor: default; }
+.palette__card li.on { background: Highlight; color: HighlightText; }
+.update { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-bottom: 1px solid GrayText; flex-wrap: wrap; }
+.timer { position: fixed; right: 8px; top: 36px; border: 1px solid GrayText; background: Canvas; padding: 2px 6px; }
+.switch-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dimsum img, .dimsum__ph { width: 48px; height: 48px; }

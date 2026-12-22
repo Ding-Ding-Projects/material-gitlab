@@ -36,6 +36,7 @@ type Prefs = {
   theme: 'system' | 'light' | 'dark';
   density: 'comfortable' | 'compact';
   seed: string;
+  classic: boolean;
   fontScale: number;
   displayName: string;
   adhd: { focus: boolean; lowStim: boolean; timer: boolean; next: boolean };
@@ -52,6 +53,7 @@ const DEFAULTS: Prefs = {
   theme: 'system',
   density: 'comfortable',
   seed: '#ff7a59',
+  classic: false,
   fontScale: 100,
   displayName: '',
   adhd: { focus: false, lowStim: false, timer: false, next: false },
@@ -101,6 +103,8 @@ const S: Record<string, Entry> = {
   'tab.setup': ['Setup', 'Setup', '設定精靈', '設定精靈'],
   'tab.logs': ['Logs', 'Logs', '記錄', '記錄'],
   'tab.settings': ['Settings', 'Settings', '設定', '設定'],
+  'ap.classic': ['Classic look', 'Classic look', '經典外觀', '老派外觀'],
+  'ap.classic.info': ['Swaps every Material style for plain system controls, with no animation, so the window uses less memory. Every feature stays.', 'Plain system controls, zero animation, less memory. Nothing goes missing.', '將所有 Material 樣式換成普通系統控制項，冇動畫，用少啲記憶體。所有功能照用。', '普通系統款，冇動畫，慳記憶體，功能一樣齊。'],
   'tab.confusion': ['🐤', '🐤', '🐤', '🐤'],
   'set.groups': ['Settings groups', 'Settings groups', '設定分類', '設定分類'],
   'cf.title': ['What is happening right now', 'What is going on right now', '而家發生緊乜嘢', '而家搞緊乜'],
@@ -389,15 +393,33 @@ const state = {
   appearanceUndo: [] as Array<Pick<Prefs, 'theme' | 'density' | 'seed' | 'fontScale'>>,
 };
 
+// ---- Icons --------------------------------------------------------------------------------
+// Material Symbols Rounded, filled, 24 px (Apache License 2.0, google/material-design-icons).
+const ICONS = {
+  close: 'M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z',
+  crop_square: 'M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Z',
+  help: 'M478-240q21 0 35.5-14.5T528-290q0-21-14.5-35.5T478-340q-21 0-35.5 14.5T428-290q0 21 14.5 35.5T478-240Zm2 160q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm4-572q25 0 43.5 16t18.5 40q0 22-13.5 39T502-525q-23 20-40.5 44T444-427q0 14 10.5 23.5T479-394q15 0 25.5-10t13.5-25q4-21 18-37.5t30-31.5q23-22 39.5-48t16.5-58q0-51-41.5-83.5T484-720q-38 0-72.5 16T359-655q-7 12-4.5 25.5T368-609q14 8 29 5t25-17q11-15 27.5-23t34.5-8Z',
+  history: 'M480-120q-126 0-223-76.5T131-392q-4-15 6-27.5t27-14.5q16-2 29 6t18 24q24 90 99 147t170 57q117 0 198.5-81.5T760-480q0-117-81.5-198.5T480-760q-69 0-129 32t-101 88h70q17 0 28.5 11.5T360-600q0 17-11.5 28.5T320-560H160q-17 0-28.5-11.5T120-600v-160q0-17 11.5-28.5T160-800q17 0 28.5 11.5T200-760v54q51-64 124.5-99T480-840q75 0 140.5 28.5t114 77q48.5 48.5 77 114T840-480q0 75-28.5 140.5t-77 114q-48.5 48.5-114 77T480-120Zm40-376 100 100q11 11 11 28t-11 28q-11 11-28 11t-28-11L452-452q-6-6-9-13.5t-3-15.5v-159q0-17 11.5-28.5T480-680q17 0 28.5 11.5T520-640v144Z',
+  home: 'M160-200v-360q0-19 8.5-36t23.5-28l240-180q21-16 48-16t48 16l240 180q15 11 23.5 28t8.5 36v360q0 33-23.5 56.5T720-120H600q-17 0-28.5-11.5T560-160v-200q0-17-11.5-28.5T520-400h-80q-17 0-28.5 11.5T400-360v200q0 17-11.5 28.5T360-120H240q-33 0-56.5-23.5T160-200Z',
+  keep: 'M640-760v280l68 68q6 6 9 13.5t3 15.5v23q0 17-11.5 28.5T680-320H520v223q0 8-3 15.5T508-68l-14 14q-6 6-14 6t-14-6l-14-14q-6-6-9-13.5T440-97v-223H280q-17 0-28.5-11.5T240-360v-23q0-8 3-15.5t9-13.5l68-68v-280q-17 0-28.5-11.5T280-800q0-17 11.5-28.5T320-840h320q17 0 28.5 11.5T680-800q0 17-11.5 28.5T640-760Z',
+  push_pin: 'm16 12 2 2v2h-5v6l-1 1-1-1v-6H6v-2l2-2V5H7V3h10v2h-1Z',
+  receipt_long: 'M240-80q-50 0-85-35t-35-85v-80q0-17 11.5-28.5T160-320h80v-536q0-7 6-9.5t11 2.5l29 29q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l32-32q6-6 14-6t14 6l32 32q6 6 14 6t14-6l29-29q5-5 11-2.5t6 9.5v656q0 50-35 85t-85 35H240Zm480-80q17 0 28.5-11.5T760-200v-560H320v440h320q17 0 28.5 11.5T680-280v80q0 17 11.5 28.5T720-160ZM400-680h160q17 0 28.5 11.5T600-640q0 17-11.5 28.5T560-600H400q-17 0-28.5-11.5T360-640q0-17 11.5-28.5T400-680Zm0 120h160q17 0 28.5 11.5T600-520q0 17-11.5 28.5T560-480H400q-17 0-28.5-11.5T360-520q0-17 11.5-28.5T400-560Zm280-40q-17 0-28.5-11.5T640-640q0-17 11.5-28.5T680-680q17 0 28.5 11.5T720-640q0 17-11.5 28.5T680-600Zm0 120q-17 0-28.5-11.5T640-520q0-17 11.5-28.5T680-560q17 0 28.5 11.5T720-520q0 17-11.5 28.5T680-480Z',
+  remove: 'M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z',
+  rocket_launch: 'M245-474q26-66 62.5-127T390-716l-52-11q-20-4-39 2t-33 20L140-579q-15 15-11.5 36t23.5 29l93 40Zm588-390q-106-5-201.5 41T461-702q-48 48-84.5 104T313-480q-5 13-5 26.5t10 23.5l125 125q10 10 23.5 10t26.5-5q62-27 118-63.5T715-448q75-75 121-170.5T877-820q0-8-4-16t-10-14q-6-6-14-10t-16-4ZM579-566q-23-23-23-56.5t23-56.5q23-23 56.5-23t56.5 23q23 23 23 56.5T692-566q-23 23-56.5 23T579-566Zm-92 334 40 93q8 20 29 24t36-11l126-126q14-14 20-33.5t2-39.5l-10-52q-55 46-115.5 82.5T487-232Zm-325-86q35-35 85-35.5t85 34.5q35 35 35 85t-35 85q-48 48-113.5 57T87-74q9-66 18.5-131.5T162-318Z',
+  search: 'M380-320q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l224 224q11 11 11 28t-11 28q-11 11-28 11t-28-11L532-372q-30 24-69 38t-83 14Zm0-80q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z',
+  tune: 'M480-120q-17 0-28.5-11.5T440-160v-160q0-17 11.5-28.5T480-360q17 0 28.5 11.5T520-320v40h280q17 0 28.5 11.5T840-240q0 17-11.5 28.5T800-200H520v40q0 17-11.5 28.5T480-120Zm-320-80q-17 0-28.5-11.5T120-240q0-17 11.5-28.5T160-280h160q17 0 28.5 11.5T360-240q0 17-11.5 28.5T320-200H160Zm160-160q-17 0-28.5-11.5T280-400v-40H160q-17 0-28.5-11.5T120-480q0-17 11.5-28.5T160-520h120v-40q0-17 11.5-28.5T320-600q17 0 28.5 11.5T360-560v160q0 17-11.5 28.5T320-360Zm160-80q-17 0-28.5-11.5T440-480q0-17 11.5-28.5T480-520h320q17 0 28.5 11.5T840-480q0 17-11.5 28.5T800-440H480Zm160-160q-17 0-28.5-11.5T600-640v-160q0-17 11.5-28.5T640-840q17 0 28.5 11.5T680-800v40h120q17 0 28.5 11.5T840-720q0 17-11.5 28.5T800-680H680v40q0 17-11.5 28.5T640-600Zm-480-80q-17 0-28.5-11.5T120-720q0-17 11.5-28.5T160-760h320q17 0 28.5 11.5T520-720q0 17-11.5 28.5T480-680H160Z',
+};
+const iconSvg = (path: string, cls = 'tab__icon') => `<svg class="${cls}" viewBox="0 -960 960 960" aria-hidden="true"><path d="${path}" /></svg>`;
+
 // ---- Tabs ----------------------------------------------------------------------------------
 type TabDef = { id: string; group: 'host' | 'app'; icon: string; render: () => HTMLElement };
 const TABS: TabDef[] = [
-  { id: 'overview', group: 'host', icon: 'M3 12l9-8 9 8v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', render: renderOverview },
-  { id: 'setup', group: 'host', icon: 'M12 2l2.4 6.9H22l-6 4.6 2.3 7-6.3-4.5-6.3 4.5 2.3-7-6-4.6h7.6z', render: renderSetup },
-  { id: 'logs', group: 'host', icon: 'M4 5h16M4 10h16M4 15h10M4 20h7', render: renderLogs },
-  { id: 'confusion', group: 'host', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h0', render: renderConfusion },
-  { id: 'settings', group: 'app', icon: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4', render: renderSettingsArea },
-  { id: 'changelog', group: 'app', icon: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h4', render: renderChangelog },
+  { id: 'overview', group: 'host', icon: ICONS.home, render: renderOverview },
+  { id: 'setup', group: 'host', icon: ICONS.rocket_launch, render: renderSetup },
+  { id: 'logs', group: 'host', icon: ICONS.receipt_long, render: renderLogs },
+  { id: 'confusion', group: 'host', icon: ICONS.help, render: renderConfusion },
+  { id: 'settings', group: 'app', icon: ICONS.tune, render: renderSettingsArea },
+  { id: 'changelog', group: 'app', icon: ICONS.history, render: renderChangelog },
 ];
 const ALL_IDS = TABS.map((tab) => tab.id);
 
@@ -611,9 +633,9 @@ function renderStripList(): void {
             }, '×'),
       );
       (tab.querySelector('.tab__pin') as HTMLElement).innerHTML =
-        '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/></svg>';
+        iconSvg(ICONS.keep, 'pin__icon');
       (tab.querySelector('.tab__icon-wrap') as HTMLElement).innerHTML =
-        `<svg class="tab__icon" viewBox="0 0 24 24"><path d="${def.icon}" /></svg>`;
+        iconSvg(def.icon);
       list.append(tab);
     }
   }
@@ -1199,6 +1221,10 @@ function renderAppearance(): HTMLElement {
   return h('section', { class: 'page', 'aria-labelledby': 'ap-title' },
     h('h1', { id: 'ap-title' }, t('ap.title')),
     h('div', { class: 'pref' },
+      switchRow(t('ap.classic'), prefs.classic, (v) => set(() => { prefs.classic = v; }, 'classic'), 'ap-classic'),
+      h('p', { class: 'muted small' }, t('ap.classic.info')),
+      originNote('classic')),
+    h('div', { class: 'pref' },
       h('div', { class: 'field__head' }, h('span', {}, t('ap.theme')), ...infoButton('ap.theme.info', 'ap-theme')),
       segmented(t('ap.theme'), prefs.theme, [['system', t('ap.system')], ['light', t('ap.light')], ['dark', t('ap.dark')]], (v) => set(() => { prefs.theme = v as Prefs['theme']; }, 'theme'), 'ap-theme'),
       originNote('theme')),
@@ -1318,6 +1344,7 @@ function commands(): Command[] {
     ['pref.a11y.large', 'preferences', '#a11y-large'],
     ['pref.a11y.motion', 'preferences', '#a11y-motion'],
     ['pref.a11y.ring', 'preferences', '#a11y-ring'],
+    ['ap.classic', 'appearance', '#ap-classic'],
     ['ap.theme', 'appearance', '#ap-theme [aria-checked="true"]'],
     ['ap.density', 'appearance', '#ap-density [aria-checked="true"]'],
     ['ap.seed', 'appearance', '#ap-seed'],
@@ -1330,6 +1357,7 @@ function commands(): Command[] {
   for (const [lang, label] of [['en', 'English'], ['yue', '廣東話'], ['both', 'English · 廣東話']] as const) {
     list.push({ label: `${t('pref.lang')}: ${label}`, hint: prefs.lang === lang ? '●' : '', run: () => { prefs.lang = lang; save('lang'); render(); } });
   }
+  list.push({ label: `${t('ap.classic')}: ${prefs.classic ? '●' : '○'}`, run: () => { prefs.classic = !prefs.classic; save('classic'); applyDocument(); render(); } });
   for (const theme of ['system', 'light', 'dark'] as const) {
     list.push({ label: `${t('ap.theme')}: ${t(`ap.${theme}`)}`, hint: prefs.theme === theme ? '●' : '', run: () => { prefs.theme = theme; save('theme'); applyDocument(); render(); } });
   }
@@ -1434,6 +1462,10 @@ function applyDocument(): void {
   root.dataset.ring = String(prefs.a11y.focusRing);
   root.lang = prefs.lang === 'yue' ? 'zh-HK' : 'en';
   root.style.setProperty('--seed', prefs.seed);
+  root.dataset.look = prefs.classic ? 'classic' : 'material';
+  const look = document.getElementById('look-css') as HTMLLinkElement | null;
+  const sheet = prefs.classic ? 'classic.css' : 'styles.css';
+  if (look && look.getAttribute('href') !== sheet) look.setAttribute('href', sheet);
   root.style.fontSize = `${prefs.fontScale}%`;
   const name = prefs.displayName || 'Material GitLab Host';
   $('#display-name').textContent = name;

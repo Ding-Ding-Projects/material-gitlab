@@ -28,3 +28,27 @@ test('the status tab is labelled only with its emoji and lists running, queued a
   const page = source.slice(source.indexOf('function renderConfusion'), source.indexOf('function render(): void'));
   for (const key of ['cf.running', 'cf.queue', 'cf.problems']) assert.match(page, new RegExp(key.replace('.', '\\.')));
 });
+
+test('the classic look swaps every Material style for plain system controls and keeps every feature', async () => {
+  const classic = await readFile(new URL('../src/renderer/classic.css', import.meta.url), 'utf8');
+  const copy = await readFile(new URL('../scripts/copy-assets.mjs', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
+  const source = await app();
+  assert.match(copy, /'classic\.css'/, 'classic.css must ship with the window');
+  assert.match(classic, /animation: none !important; transition: none !important;/);
+  assert.doesNotMatch(classic, /var\(--|@keyframes|backdrop-filter|url\(/, 'no theme tokens, motion or loaded assets');
+  assert.match(html, /<link rel="stylesheet" href="styles\.css" id="look-css" \/>/);
+  assert.match(source, /const sheet = prefs\.classic \? 'classic\.css' : 'styles\.css';/);
+  assert.match(source, /switchRow\(t\('ap\.classic'\)/);
+  // Layout classes the Material sheet relies on must exist in the classic sheet too, so nothing disappears.
+  for (const cls of ['.titlebar', '.strip', '.main', '.page', '.palette', '.toasts', '.update', '.timer', '.cf-grid', '.log']) assert.ok(classic.includes(cls), `${cls} missing from classic.css`);
+});
+
+test('icons are Material Symbols drawn as filled paths', async () => {
+  const source = await app();
+  const html = await readFile(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
+  assert.match(source, /viewBox="0 -960 960 960"/);
+  const tabs = source.slice(source.indexOf('const TABS: TabDef[] = ['), source.indexOf('const ALL_IDS'));
+  assert.equal((tabs.match(/icon: ICONS\.\w+/g) || []).length, (tabs.match(/\{ id: '/g) || []).length);
+  assert.doesNotMatch(html, /viewBox="0 0 10 10"|viewBox="0 0 24 24"/);
+});
