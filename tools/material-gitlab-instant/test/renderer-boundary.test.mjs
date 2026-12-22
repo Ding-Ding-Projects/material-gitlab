@@ -49,3 +49,10 @@ test('shows the clean-up reminder at most once every 3 hours with both sentences
   assert.match(app, /Your brother's expectations are sky high\. Even an atom growing wrong will start a war!/);
   assert.match(app, /setInterval\(checkMess, 60 \* 1000\)/);
 });
+
+test('handles Squirrel events: shortcuts and the gitlab-instant command on PATH, no window', () => {
+  const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /syncCommandOnPath\(flag, 'gitlab-instant'/);
+  assert.match(main, /if \(!squirrelEvent\) app\.whenReady\(\)/);
+  assert.match(main, /--createShortcut/);
+});

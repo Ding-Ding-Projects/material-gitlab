@@ -444,6 +444,21 @@ in that package's Squirrel output directory (`dist/squirrel-windows` for the Dep
 what [`windows-release.yml`](.github/workflows/windows-release.yml) runs on every push to `main`, so
 a local run reproduces the same artifacts CI publishes.
 
+**Commands on PATH.** Installing either app (per user, no administrator prompt) adds one folder,
+`%LOCALAPPDATA%\MaterialGitLab\bin`, to your user PATH and puts a launcher there, so a new
+terminal can run:
+
+```bat
+material-gitlab-host
+```
+
+```bat
+gitlab-instant
+```
+
+Updates never add a second PATH entry, and uninstalling removes only that app's launcher (and the
+folder's PATH entry once both are gone). `Portable.exe` does not touch PATH.
+
 ### Documentation and landing site
 
 ```bash

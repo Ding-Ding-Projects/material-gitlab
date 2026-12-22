@@ -107,3 +107,27 @@ test('update coming soon: picks the live run and summarizes jobs and steps safel
   assert.equal(b.jobs[0].steps[1].url, 'https://github.com/Ding-Ding-Projects/material-gitlab/actions/runs/9/job/1#step:2:1');
   assert.equal(b.jobs[1].url, 'https://github.com/Ding-Ding-Projects/material-gitlab/actions');
 });
+
+test('command on PATH: added once, other entries untouched, removed cleanly', () => {
+  const { addToPath, removeFromPath, launcherScript } = require('../dist/core/pathLauncher.js');
+  const dir = 'C:\\Users\\a\\AppData\\Local\\MaterialGitLab\\bin';
+  const before = '%USERPROFILE%\\bin;C:\\Tools';
+  const added = addToPath(before, dir);
+  assert.equal(added, `${before};${dir}`);
+  assert.equal(addToPath(added, dir), added);
+  assert.equal(addToPath(added, `${dir.toLowerCase()}\\`), added);
+  assert.equal(removeFromPath(added, dir), before);
+  assert.equal(removeFromPath(before, dir), before);
+  assert.equal(addToPath('', dir), dir);
+  assert.match(launcherScript('C:\\x\\Update.exe', 'Material GitLab Host.exe'), /^@echo off\r\n"C:\\x\\Update\.exe" --processStart "Material GitLab Host\.exe" --process-start-args %\*\r\n$/);
+});
+
+test('the Host and Instant copies of the PATH helper match', async () => {
+  const a = await readFile(new URL('../src/core/pathLauncher.ts', import.meta.url), 'utf8');
+  const b = await readFile(new URL('../../material-gitlab-instant/src/main/pathLauncher.ts', import.meta.url), 'utf8');
+  const strip = (s) => s.split('\n').filter((l) => !l.includes('pathLauncher.ts')).join('\n');
+  assert.equal(strip(a), strip(b));
+  const main = await readFile(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /syncCommandOnPath\(flag, 'material-gitlab-host'/);
+  assert.match(main, /if \(before === null\) return;/);
+});
