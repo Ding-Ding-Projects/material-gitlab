@@ -54,6 +54,7 @@ type Prefs = {
   logRegex: boolean;
   bannerDismissed: string;
   mess: { on: boolean; lastAt: number; quietFrom: number; quietTo: number };
+  sound: { on: boolean; volume: number };
 };
 const DEFAULTS: Prefs = {
   lang: 'en',
@@ -72,6 +73,7 @@ const DEFAULTS: Prefs = {
   logRegex: false,
   bannerDismissed: '',
   mess: { on: true, lastAt: 0, quietFrom: 22, quietTo: 8 },
+  sound: { on: true, volume: 50 },
 };
 function loadPrefs(): Prefs {
   try {
@@ -84,6 +86,7 @@ function loadPrefs(): Prefs {
       setup: { ...DEFAULTS.setup, ...(raw.setup || {}) },
       tabs: { ...DEFAULTS.tabs, ...(raw.tabs || {}) },
       mess: { ...DEFAULTS.mess, ...(raw.mess || {}) },
+      sound: { ...DEFAULTS.sound, ...(raw.sound || {}) },
     };
   } catch {
     return structuredClone(DEFAULTS);
@@ -165,6 +168,9 @@ const S: Record<string, Entry> = {
   'vocab.pick': ['Choose a JSON file', 'Pick a file', '揀 JSON 檔', '揀檔'],
   'vocab.clear': ['Clear and use original wording', 'Clear', '清除，用返原本用字', '清除'],
   'vocab.bad': ['That file was not applied: {why} Nothing changed.', 'Not applied: {why} Nothing changed.', '冇套用：{why} 乜都冇變。', '冇用到：{why} 冇變。'],
+  'pref.sound': ['Action sounds', 'Sounds', '動作聲效', '聲效'],
+  'pref.sound.info': ['Short sounds when a start, stop or file finishes or fails. They stay quiet during quiet hours; every message still shows on screen.', 'Little sounds for wins and fails. Quiet during quiet hours.', '開始、停止或者檔案完成或失敗時有短聲效。安靜時段唔會響；所有訊息照樣顯示。', '成功失敗都有聲，安靜時段唔響。'],
+  'pref.sound.volume': ['Volume: {v}%', 'Volume {v}%', '音量：{v}%', '音量 {v}%'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -849,6 +855,7 @@ async function run(action: Action, consent = false): Promise<RunResult> {
     if (state.running !== action && !state.queue.some((item) => item.action === action)) {
       state.queue.push({ action, consent });
       toast(t('run.queued', { action: actionLabel(action), after: actionLabel(last) }));
+      playCue('queued');
       render();
     }
     return { ok: false, error: 'queued' };
@@ -862,6 +869,7 @@ async function run(action: Action, consent = false): Promise<RunResult> {
   else if (result.error === 'busy') toast(t('run.busy'), 'error');
   else if (result.ok) toast(t('run.ok', { action: actionLabel(action) }), 'ok');
   else toast(t('run.fail', { action: actionLabel(action), code: result.code ?? '?' }), 'error');
+  if (action !== 'health' && action !== 'status') playCue(result.ok ? 'ok' : 'fail');
   const wasCancelled = state.cancelling;
   state.cancelling = false;
   if (!result.ok && !wasCancelled) {
@@ -1310,6 +1318,11 @@ function renderPreferences(): HTMLElement {
         h('input', { type: 'number', id: 'mess-from', min: 0, max: 23, value: prefs.mess.quietFrom, onchange: (e: Event) => { prefs.mess.quietFrom = Math.min(23, Math.max(0, Number((e.target as HTMLInputElement).value) || 0)); save('mess.quietFrom'); } }),
         h('span', {}, '–'),
         h('input', { type: 'number', id: 'mess-to', min: 0, max: 23, value: prefs.mess.quietTo, 'aria-label': t('pref.mess.quiet'), onchange: (e: Event) => { prefs.mess.quietTo = Math.min(23, Math.max(0, Number((e.target as HTMLInputElement).value) || 0)); save('mess.quietTo'); } }))),
+    block(`${t('pref.sound')} ${t('pref.sound.info')}`,
+      h('div', { class: 'field__head' }, h('h2', {}, t('pref.sound')), ...infoButton('pref.sound.info', 'pref-sound')),
+      switchRow(t('pref.sound'), prefs.sound.on, (v) => { prefs.sound.on = v; save('sound.on'); render(); if (v) playCue('ok'); }, 'pref-sound-on'),
+      h('label', { for: 'pref-sound-volume' }, t('pref.sound.volume', { v: prefs.sound.volume })),
+      h('input', { type: 'range', id: 'pref-sound-volume', min: 0, max: 100, step: 10, value: prefs.sound.volume, 'aria-valuetext': `${prefs.sound.volume}%`, onchange: (e: Event) => { prefs.sound.volume = Number((e.target as HTMLInputElement).value); save('sound.volume'); render(); playCue('ok'); document.getElementById('pref-sound-volume')?.focus(); } })),
     renderVocabularyBlock(),
     funny('funnyEn', 'pref.funnyEn'),
     funny('funnyYue', 'pref.funnyYue'),
@@ -1515,6 +1528,46 @@ function checkMess(): void {
   renderMess(true);
 }
 
+// ---- Action sounds ---------------------------------------------------------------------------
+// Short cues made in code with Web Audio (no sound files, nothing downloaded). One table maps each
+// meaningful outcome to its cue. Playback never blocks or changes the outcome, and the visible
+// toast or note always says the same thing.
+type Cue = 'ok' | 'fail' | 'tada' | 'invalid' | 'queued';
+const CUES: Record<Cue, Array<[number, number, number]>> = {
+  // [frequency Hz, start s, length s]
+  ok: [[660, 0, 0.12], [880, 0.1, 0.18]],
+  fail: [[392, 0, 0.18], [294, 0.16, 0.26]],
+  tada: [[523, 0, 0.12], [659, 0.1, 0.12], [784, 0.2, 0.12], [1047, 0.3, 0.4]],
+  invalid: [[220, 0, 0.12], [220, 0.16, 0.12]],
+  queued: [[740, 0, 0.08]],
+};
+let audio: AudioContext | null = null;
+function soundAllowed(now = Date.now()): boolean {
+  return prefs.sound.on && prefs.sound.volume > 0 && !inQuietHours(new Date(now).getHours(), prefs.mess.quietFrom, prefs.mess.quietTo);
+}
+function playCue(cue: Cue): void {
+  if (!soundAllowed()) return;
+  try {
+    audio ??= new AudioContext();
+    const t0 = audio.currentTime + 0.01;
+    const peak = (prefs.sound.volume / 100) * 0.25;
+    for (const [freq, start, len] of CUES[cue]) {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = cue === 'fail' || cue === 'invalid' ? 'triangle' : 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t0 + start);
+      gain.gain.exponentialRampToValueAtTime(peak, t0 + start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + start + len);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t0 + start);
+      osc.stop(t0 + start + len + 0.02);
+    }
+  } catch {
+    /* No audio device: the visible feedback is already complete. */
+  }
+}
+
 // ---- Personal vocabulary: settings, drop anywhere, celebration ------------------------------
 let vocabCount = 0;
 let vocabError = '';
@@ -1533,10 +1586,11 @@ function celebrate(headline: string): void {
 }
 async function applyVocabularyText(text: string): Promise<void> {
   const r = await host.applyVocabulary(text);
-  if (!r.ok) { vocabError = r.error; render(); return; }
+  if (!r.ok) { vocabError = r.error; playCue('invalid'); render(); return; }
   vocabError = '';
   setVocabulary(r);
   render();
+  playCue('tada');
   celebrate(r.headline);
 }
 function renderVocabularyBlock(): HTMLElement {
@@ -1554,7 +1608,7 @@ document.addEventListener('drop', (e) => {
   const file = e.dataTransfer?.files?.[0];
   if (!file) return;
   e.preventDefault();
-  if (!/\.json$/i.test(file.name) && file.type !== 'application/json') { vocabError = 'Only a .json file can be dropped here.'; render(); return; }
+  if (!/\.json$/i.test(file.name) && file.type !== 'application/json') { vocabError = 'Only a .json file can be dropped here.'; playCue('invalid'); render(); return; }
   void file.text().then(applyVocabularyText);
 });
 

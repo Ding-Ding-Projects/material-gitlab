@@ -131,3 +131,12 @@ test('personal vocabulary reaches every t() string, takes a drop anywhere, and c
   const main = await readFile(new URL('../src/main.ts', import.meta.url), 'utf8');
   assert.match(main, /ipcMain\.handle\('vocab:apply'/);
 });
+
+test('action sounds: one cue table, a Settings switch and volume, quiet hours respected', async () => {
+  const src = await app();
+  assert.match(src, /const CUES: Record<Cue, Array<\[number, number, number\]>> = \{/);
+  for (const cue of ['tada', 'invalid', 'queued']) assert.ok(src.includes(`playCue('${cue}')`), cue);
+  assert.ok(src.includes("playCue(result.ok ? 'ok' : 'fail')"));
+  assert.match(src, /'pref-sound-on'/);
+  assert.match(src, /function soundAllowed\(now = Date\.now\(\)\): boolean \{\n  return prefs\.sound\.on && prefs\.sound\.volume > 0 && !inQuietHours/);
+});
