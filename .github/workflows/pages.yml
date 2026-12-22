@@ -46,6 +46,14 @@ jobs:
         working-directory: site
         run: npm ci
 
+      # Adds the newest published Windows release to the install card. It never
+      # fails the build: without the API the committed manifest is used as is.
+      - name: Read the newest Windows release for the install card
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/fetch-releases.mjs
+
       - name: Build site with relative asset paths
         working-directory: site
         run: npm run build -- --base=./

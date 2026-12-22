@@ -256,3 +256,26 @@ test('the renderer escapes markup before rendering so an article cannot inject H
   assert.match(html, /<code>code<\/code>/);
   assert.equal(escapeHtml('a & b'), 'a &amp; b');
 });
+
+test('a Windows release becomes install card downloads with plain names, and incomplete releases are skipped', async () => {
+  const { buildWindowsEntry, parseSums } = await import('../scripts/fetch-releases.mjs');
+  const commit = 'd'.repeat(40);
+  const tag = 'windows-120-dddddddddddd';
+  const base = `https://github.com/Ding-Ding-Projects/material-gitlab/releases/download/${tag}/`;
+  const names = ['material-gitlab-deployer-Setup.exe', 'material-gitlab-deployer-Portable.exe', 'material-gitlab-instant-Setup.exe', 'material-gitlab-instant-Portable.exe'];
+  const sums = parseSums(names.map((name, i) => `${name} ${String(i).repeat(64)}`).join('\r\n'));
+  const release = { tag_name: tag, draft: false, prerelease: false, target_commitish: commit, assets: names.map((name) => ({ name, size: 1000, browser_download_url: base + name })).concat([{ name: 'RELEASES', size: 10, browser_download_url: base + 'RELEASES' }]) };
+  const entry = buildWindowsEntry(release, sums, '2026-12-22T00:00:00Z');
+  assert.equal(entry.assets.length, 4);
+  const manifest = { schemaVersion: 1, updatedAt: '2026-12-22T00:00:00Z', entries: [entry] };
+  assert.equal(validateReleaseManifest(manifest).ok, true);
+  const card = renderReleaseCard(manifest);
+  assert.ok(card.html.includes('data-install-entry="windows"'));
+  assert.ok(card.html.includes('Material GitLab Host portable'));
+  assert.ok(card.html.includes('Material GitLab Instant installer'));
+  assert.equal(buildWindowsEntry({ ...release, draft: true }, sums), null);
+  assert.equal(buildWindowsEntry({ ...release, target_commitish: 'main' }, sums), null);
+  assert.equal(buildWindowsEntry(release, new Map()), null);
+  const noExe = { ...manifest, entries: [{ ...entry, assets: [] }] };
+  assert.match(validateReleaseManifest(noExe).reason, /\.exe/);
+});

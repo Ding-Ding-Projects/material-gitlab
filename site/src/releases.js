@@ -20,7 +20,7 @@ export const EMPTY_INSTALL_MESSAGE =
 export const INVALID_MANIFEST_MESSAGE =
   'The install information could not be read from the release manifest. Watch the releases page for updates.';
 
-const KINDS = Object.freeze(['omnibus-package', 'container-image']);
+const KINDS = Object.freeze(['omnibus-package', 'container-image', 'windows-app']);
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 const IMAGE_DIGEST_PATTERN = /@sha256:[0-9a-f]{64}$/;
@@ -95,6 +95,12 @@ function validateEntry(entry, index, problems) {
       problems.push(`${where}.assets must include one asset whose name ends with .deb`);
     }
   }
+  if (entry.kind === 'windows-app') {
+    if (entry.image !== null) problems.push(`${where}.image must be null for a windows-app entry`);
+    if (Array.isArray(entry.assets) && !entry.assets.some((asset) => asset && typeof asset.name === 'string' && asset.name.endsWith('.exe'))) {
+      problems.push(`${where}.assets must include at least one asset whose name ends with .exe`);
+    }
+  }
   if (entry.kind === 'container-image') {
     if (!entry.image || typeof entry.image !== 'object') {
       problems.push(`${where}.image is required for a container-image entry`);
@@ -143,6 +149,7 @@ export function selectEntries(manifest) {
   return {
     packageEntry: entries.find((entry) => entry.kind === 'omnibus-package') || null,
     imageEntry: entries.find((entry) => entry.kind === 'container-image') || null,
+    windowsEntry: entries.find((entry) => entry.kind === 'windows-app') || null,
   };
 }
 
@@ -247,6 +254,24 @@ function renderImageEntry(entry) {
   return `<article class="surface-card install-entry" data-install-entry="image"><h3>Container image</h3><dl class="install-meta">${rows}</dl>${commands}</article>`;
 }
 
+/** Plain names for the Windows release assets, so the card never shows raw file names as labels. */
+export function describeWindowsAsset(name) {
+  const app = name.startsWith('material-gitlab-instant') ? 'Material GitLab Instant' : name.startsWith('material-gitlab-deployer') ? 'Material GitLab Host' : name;
+  if (name.endsWith('-Setup.exe')) return `${app} installer`;
+  if (name.endsWith('-Portable.exe')) return `${app} portable`;
+  return name;
+}
+
+function renderWindowsEntry(entry) {
+  const exes = entry.assets.filter((asset) => asset.name.endsWith('.exe'));
+  const rows = [
+    metaRow('Release', `<a href="${escapeHtml(entry.releaseUrl)}">${escapeHtml(entry.tag)}</a>`),
+    metaRow('Commit', commitLink(entry.commit)),
+  ].join('');
+  const downloads = exes.map((asset) => `<li><a class="button button-tonal" data-install-download href="${escapeHtml(asset.url)}">${escapeHtml(describeWindowsAsset(asset.name))}</a> <span class="install-size">${escapeHtml(formatBytes(asset.bytes))}</span><details><summary>SHA-256</summary><code>${escapeHtml(asset.sha256)}</code></details></li>`).join('');
+  return `<article class="surface-card install-entry" data-install-entry="windows"><h3>Windows apps</h3><dl class="install-meta">${rows}</dl><ul class="install-downloads">${downloads}</ul><p class="install-note">Unsigned builds: Windows may ask you to confirm before the first run. The portable files run from any folder without installing.</p></article>`;
+}
+
 function emptyStateMarkup(message, state) {
   return `<div class="surface-card install-empty" data-install-state="${escapeHtml(state)}"><p data-install-status role="status">${escapeHtml(message)}</p><a class="text-link" data-install-releases-link href="${escapeHtml(RELEASES_PAGE_URL)}">Watch the releases page <span aria-hidden="true">→</span></a></div>`;
 }
@@ -275,12 +300,13 @@ export function renderReleaseCard(rawManifest) {
     return { ok: false, reason: validated.reason, html: emptyStateMarkup(INVALID_MANIFEST_MESSAGE, 'invalid') };
   }
 
-  const { packageEntry, imageEntry } = selectEntries(validated.manifest);
-  if (!packageEntry && !imageEntry) {
+  const { packageEntry, imageEntry, windowsEntry } = selectEntries(validated.manifest);
+  if (!packageEntry && !imageEntry && !windowsEntry) {
     return { ok: true, reason: null, html: emptyStateMarkup(EMPTY_INSTALL_MESSAGE, 'empty') };
   }
 
   const cards = [
+    windowsEntry ? renderWindowsEntry(windowsEntry) : '',
     packageEntry ? renderPackageEntry(packageEntry) : '',
     imageEntry ? renderImageEntry(imageEntry) : '',
   ].filter(Boolean).join('');
