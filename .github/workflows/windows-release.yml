@@ -400,3 +400,24 @@ jobs:
               if (-not $asset -or [int64]$asset.size -ne [int64]$entry.Bytes) { throw "Published release is missing the verified $application asset $($entry.Asset)." }
             }
           }
+
+      - name: Attach the phone-size documentation PDF
+        if: ${{ steps.collect.outcome == 'success' && steps.dimsum.outcome == 'success' && steps.notes.outcome == 'success' && env.RELEASE_ASSET_COUNT != '' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ steps.notes.outputs.release_tag }}'
+          $html = Join-Path $env:RUNNER_TEMP 'material-gitlab-docs.html'
+          $pdf = Join-Path $env:RUNNER_TEMP 'material-gitlab-docs.pdf'
+          node site/scripts/build-docs-pdf-html.mjs $html
+          if ($LASTEXITCODE -ne 0) { throw 'Building the documentation HTML failed.' }
+          $browser = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chrome or Edge on the runner to print the PDF.' }
+          $url = 'file:///' + ($html -replace '\\', '/')
+          $p = Start-Process -FilePath $browser -ArgumentList @('--headless=new', '--disable-gpu', '--no-pdf-header-footer', "--print-to-pdf=$pdf", $url) -PassThru -Wait
+          if (-not (Test-Path -LiteralPath $pdf) -or (Get-Item -LiteralPath $pdf).Length -lt 10000) { throw 'The documentation PDF was not written.' }
+          gh release upload $tag $pdf --repo '${{ github.repository }}'
+          $release = gh api "repos/${{ github.repository }}/releases/tags/$tag" | ConvertFrom-Json
+          $asset = $release.assets | Where-Object { $_.name -eq 'material-gitlab-docs.pdf' } | Select-Object -First 1
+          if (-not $asset -or [int64]$asset.size -ne (Get-Item -LiteralPath $pdf).Length) { throw 'The documentation PDF did not arrive on the release.' }
+          Write-Host "Attached material-gitlab-docs.pdf ($($asset.size) bytes) to $tag."
