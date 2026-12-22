@@ -1,4 +1,4 @@
-import { cp, mkdir } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,3 +10,7 @@ await Promise.all(
     cp(resolve(root, 'src/renderer', file), resolve(root, 'dist/renderer', file)),
   ),
 );
+// The frequently asked questions come from the site, so every surface shows the same answers.
+// Written as a script (allowed by the page's script-src 'self') because file:// fetches are unreliable.
+const faq = await readFile(resolve(root, '../../site/data/faq.json'), 'utf8');
+await writeFile(resolve(root, 'dist/renderer/faq.js'), `window.MATERIAL_FAQ = ${JSON.stringify(JSON.parse(faq).items)};\n`);

@@ -32,3 +32,12 @@ test('the window can switch to a classic look with plain system controls, and ic
   assert.doesNotMatch(classic, /var\(--|@keyframes|url\(/);
   assert.match(renderer, /viewBox="0 -960 960 960"/);
 });
+
+test('has a Questions page built from the shared site FAQ', () => {
+  const faq = readFileSync(new URL('../app-dist/renderer/faq.js', import.meta.url), 'utf8');
+  assert.match(faq, /^window\.MATERIAL_FAQ = \[/);
+  const html = readFileSync(new URL('../app-dist/renderer/index.html', import.meta.url), 'utf8');
+  assert.ok(html.indexOf('faq.js') < html.indexOf('app.js'));
+  const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
+  assert.match(app, /navItem\('faq', 'Questions', 'help'\)/);
+});

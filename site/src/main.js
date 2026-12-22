@@ -24,6 +24,7 @@ import { detectFileType, buildAdapterCatalog, findAdapters } from './file-conver
 import { bindSupportTickets, supportDisclosure, openRecoveryFolder } from './support-tickets.js';
 import { initUniversalRuntime } from './universal-runtime.js';
 import { renderReleaseCard } from './releases.js';
+import { renderFaq } from './faq.js';
 (function () {
   'use strict';
 
@@ -331,7 +332,7 @@ import { renderReleaseCard } from './releases.js';
       const status = $('[data-runtime-status]');
       if (status) status.textContent = `Documentation data unavailable: ${error.message}`;
     }
-    renderInventory(); renderDocs(); wireSearch(); wireTabs(); wireNavigationFoundation(); wirePreferencesFoundation(); wireExpansionSurfaces(); initProductContent(document);
+    renderInventory(); renderDocs(); wireSearch(); wireTabs(); wireNavigationFoundation(); wirePreferencesFoundation(); wireExpansionSurfaces(); initProductContent(document); renderFaq(document);
     await renderInstallSurface();
     document.dispatchEvent(new CustomEvent('material-site-ready', { detail: { basePath: base.href, state } }));
   }

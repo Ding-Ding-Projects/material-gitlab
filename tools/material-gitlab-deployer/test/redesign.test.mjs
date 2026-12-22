@@ -73,3 +73,15 @@ test('first account owner is said in setup, appliance guide, console and README'
   const readme = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
   assert.match(readme, /first account owns GitLab/);
 });
+
+test('Host has a FAQ tab that reads the shared faq.json', async () => {
+  const src = await app();
+  assert.match(src, /\{ id: 'faq', group: 'app', icon: ICONS\.help, render: renderFaq \}/);
+  assert.match(src, /MATERIAL_FAQ/);
+  const copy = await readFile(new URL('../scripts/copy-assets.mjs', import.meta.url), 'utf8');
+  assert.match(copy, /site\/data\/faq\.json/);
+  const built = await readFile(new URL('../dist/renderer/faq.js', import.meta.url), 'utf8');
+  assert.match(built, /^window\.MATERIAL_FAQ = \[/);
+  const html = await readFile(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
+  assert.ok(html.indexOf('faq.js') < html.indexOf('app.js'));
+});

@@ -28,6 +28,7 @@ let message = 'Load the local configuration, then verify the existing instance.'
 const ICONS: Record<string, string> = {
   link: 'M280-280q-83 0-141.5-58.5T80-480q0-83 58.5-141.5T280-680h120q17 0 28.5 11.5T440-640q0 17-11.5 28.5T400-600H280q-50 0-85 35t-35 85q0 50 35 85t85 35h120q17 0 28.5 11.5T440-320q0 17-11.5 28.5T400-280H280Zm80-160q-17 0-28.5-11.5T320-480q0-17 11.5-28.5T360-520h240q17 0 28.5 11.5T640-480q0 17-11.5 28.5T600-440H360Zm200 160q-17 0-28.5-11.5T520-320q0-17 11.5-28.5T560-360h120q50 0 85-35t35-85q0-50-35-85t-85-35H560q-17 0-28.5-11.5T520-640q0-17 11.5-28.5T560-680h120q83 0 141.5 58.5T880-480q0 83-58.5 141.5T680-280H560Z',
   map: 'm574-129-214-75-186 72q-10 4-19.5 2.5T137-136q-8-5-12.5-13.5T120-169v-561q0-13 7.5-23t20.5-15l186-63q6-2 12.5-3t13.5-1q7 0 13.5 1t12.5 3l214 75 186-72q10-4 19.5-2.5T823-824q8 5 12.5 13.5T840-791v561q0 13-7.5 23T812-192l-186 63q-6 2-12.5 3t-13.5 1q-7 0-13.5-1t-12.5-3Zm-14-89v-468l-160-56v468l160 56Z',
+  help: 'M478-240q21 0 35.5-14.5T528-290q0-21-14.5-35.5T478-340q-21 0-35.5 14.5T428-290q0 21 14.5 35.5T478-240Zm2 160q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm4-572q25 0 43.5 16t18.5 40q0 22-13.5 39T502-525q-23 20-40.5 44T444-427q0 14 10.5 23.5T479-394q15 0 25.5-10t13.5-25q4-21 18-37.5t30-31.5q23-22 39.5-48t16.5-58q0-51-41.5-83.5T484-720q-38 0-72.5 16T359-655q-7 12-4.5 25.5T368-609q14 8 29 5t25-17q11-15 27.5-23t34.5-8Z',
   history: 'M480-120q-126 0-223-76.5T131-392q-4-15 6-27.5t27-14.5q16-2 29 6t18 24q24 90 99 147t170 57q117 0 198.5-81.5T760-480q0-117-81.5-198.5T480-760q-69 0-129 32t-101 88h70q17 0 28.5 11.5T360-600q0 17-11.5 28.5T320-560H160q-17 0-28.5-11.5T120-600v-160q0-17 11.5-28.5T160-800q17 0 28.5 11.5T200-760v54q51-64 124.5-99T480-840q75 0 140.5 28.5t114 77q48.5 48.5 77 114T840-480q0 75-28.5 140.5t-77 114q-48.5 48.5-114 77T480-120Zm40-376 100 100q11 11 11 28t-11 28q-11 11-28 11t-28-11L452-452q-6-6-9-13.5t-3-15.5v-159q0-17 11.5-28.5T480-680q17 0 28.5 11.5T520-640v144Z',
   open_in_new: 'M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h240q17 0 28.5 11.5T480-800q0 17-11.5 28.5T440-760H200v560h560v-240q0-17 11.5-28.5T800-480q17 0 28.5 11.5T840-440v240q0 33-23.5 56.5T760-120H200Zm560-584L416-360q-11 11-28 11t-28-11q-11-11-11-28t11-28l344-344H600q-17 0-28.5-11.5T560-800q0-17 11.5-28.5T600-840h200q17 0 28.5 11.5T840-800v200q0 17-11.5 28.5T800-560q-17 0-28.5-11.5T760-600v-104Z',
   fact_check: 'M160-120q-33 0-56.5-23.5T80-200v-560q0-33 23.5-56.5T160-840h640q33 0 56.5 23.5T880-760v560q0 33-23.5 56.5T800-120H160Zm200-160q17 0 28.5-11.5T400-320q0-17-11.5-28.5T360-360H240q-17 0-28.5 11.5T200-320q0 17 11.5 28.5T240-280h120Zm222-193-29-29q-12-12-28-11.5T497-501q-11 12-11.5 28t11.5 28l57 57q12 12 28 12t28-12l142-142q12-12 12-28t-12-28q-12-12-28.5-12T695-586L582-473Zm-222 33q17 0 28.5-11.5T400-480q0-17-11.5-28.5T360-520H240q-17 0-28.5 11.5T200-480q0 17 11.5 28.5T240-440h120Zm0-160q17 0 28.5-11.5T400-640q0-17-11.5-28.5T360-680H240q-17 0-28.5 11.5T200-640q0 17 11.5 28.5T240-600h120Z',
@@ -50,7 +51,9 @@ function applyLook(): void {
 }
 applyLook();
 
-type View = 'connect' | 'plan' | 'activity';
+type View = 'connect' | 'plan' | 'activity' | 'faq';
+type FaqItem = { id: string; q: { en: string; yue: string }; a: { en: string; yue: string } };
+const FAQ: FaqItem[] = (window as unknown as { MATERIAL_FAQ?: FaqItem[] }).MATERIAL_FAQ ?? [];
 let view: View = 'connect';
 
 type ActivityEntry = { readonly at: string; readonly text: string; readonly ok: boolean };
@@ -153,9 +156,16 @@ function renderActivity(): string {
   return `<header class="topbar"><div><p class="eyebrow">Kept on this computer, newest first</p><h1>Activity</h1><p class="subtitle">The last ${ACTIVITY_LIMIT} things this window did.</p></div></header>${items}${clear}`;
 }
 
+function renderFaq(): string {
+  const items = FAQ.length
+    ? `<div class="faq-list">${FAQ.map((item, i) => `<details class="card faq-item" id="faq-${escapeHtml(item.id)}" style="--i:${i}"><summary>${escapeHtml(item.q.en)}</summary><p>${escapeHtml(item.a.en)}</p></details>`).join('')}</div>`
+    : '<p class="empty">The questions were not included in this build.</p>';
+  return `<header class="topbar"><div><p class="eyebrow">Same answers as the site and the Host app</p><h1>Frequently asked questions</h1></div></header>${items}`;
+}
+
 function render(): void {
-  const body = view === 'plan' ? renderPlan() : view === 'activity' ? renderActivity() : renderConnect();
-  root.innerHTML = `<div class="app-shell"><aside class="rail"><div class="logo">GitLab Instant</div><p class="eyebrow">Local instance access</p><nav aria-label="Primary">${navItem('connect', 'Connect', 'link')}${navItem('plan', 'Deployment plan', 'map')}${navItem('activity', 'Activity', 'history', activity.length)}</nav><div class="look"><button class="nav-item" type="button" id="classic-look" role="switch" aria-checked="${classic}">${icon('style')}<span>Classic look</span><span class="nav-count">${classic ? 'On' : 'Off'}</span></button></div></aside><section class="content">${body}</section></div>`;
+  const body = view === 'plan' ? renderPlan() : view === 'activity' ? renderActivity() : view === 'faq' ? renderFaq() : renderConnect();
+  root.innerHTML = `<div class="app-shell"><aside class="rail"><div class="logo">GitLab Instant</div><p class="eyebrow">Local instance access</p><nav aria-label="Primary">${navItem('connect', 'Connect', 'link')}${navItem('plan', 'Deployment plan', 'map')}${navItem('activity', 'Activity', 'history', activity.length)}${navItem('faq', 'Questions', 'help')}</nav><div class="look"><button class="nav-item" type="button" id="classic-look" role="switch" aria-checked="${classic}">${icon('style')}<span>Classic look</span><span class="nav-count">${classic ? 'On' : 'Off'}</span></button></div></aside><section class="content">${body}</section></div>`;
   appRoot.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) => button.addEventListener('click', () => { view = button.dataset.view as View; render(); }));
   appRoot.querySelector<HTMLButtonElement>('#save')?.addEventListener('click', () => void saveConfig());
   appRoot.querySelector<HTMLButtonElement>('#verify')?.addEventListener('click', () => void verify());

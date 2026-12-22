@@ -1,0 +1,21 @@
+{
+  "$comment": "One source for the frequently asked questions. The site, Material GitLab Host and GitLab Instant all read this file.",
+  "items": [
+    { "id": "what", "q": { "en": "What is Material GitLab?", "yue": "Material GitLab 係咩？" },
+      "a": { "en": "GitLab Community Edition with a Material Design 3 look and extra features on top. Your projects, issues and pipelines work the same as in GitLab.", "yue": "即係 GitLab 社群版，加咗 Material Design 3 外觀同額外功能。項目、議題同流水線用法同 GitLab 一樣。" } },
+    { "id": "which-host", "q": { "en": "Docker or the appliance image?", "yue": "用 Docker 定一體機映像？" },
+      "a": { "en": "Use Docker when this PC already runs Docker or WSL. Use the appliance image for a spare PC, a USB stick or a virtual machine that should run only GitLab.", "yue": "部電腦已經有 Docker 或者 WSL 就用 Docker。想用後備電腦、USB 手指或者虛擬機淨係跑 GitLab，就用一體機映像。" } },
+    { "id": "owner", "q": { "en": "Who owns my GitLab?", "yue": "邊個係我個 GitLab 嘅擁有人？" },
+      "a": { "en": "The first account, root, is the administrator and owns it. Sign in as root first, change the password, then create the other accounts.", "yue": "第一個帳戶 root 係管理員，亦都係擁有人。先用 root 登入，改密碼，再開其他帳戶。" } },
+    { "id": "password", "q": { "en": "Where is the first password?", "yue": "第一次密碼喺邊？" },
+      "a": { "en": "In /etc/gitlab/initial_root_password inside the container or appliance. GitLab deletes that file 24 hours after the first setup, so change the password before then.", "yue": "喺容器或者一體機入面嘅 /etc/gitlab/initial_root_password。GitLab 第一次設定之後 24 小時會刪咗佢，記得之前改密碼。" } },
+    { "id": "portable", "q": { "en": "Installer or Portable?", "yue": "安裝版定可攜版？" },
+      "a": { "en": "Both apps ship each release as an installer that updates itself and as Portable.exe, which runs from any folder without installing.", "yue": "兩個 app 每次發佈都有自動更新嘅安裝版，同埋唔使安裝、放邊個資料夾都用得嘅 Portable.exe。" } },
+    { "id": "unsigned", "q": { "en": "Why does Windows warn about the app?", "yue": "點解 Windows 話個 app 有風險？" },
+      "a": { "en": "The installers are not code signed, so SmartScreen shows a warning. Check the download against the SHA-256 list on the release page before you run it.", "yue": "安裝程式冇代碼簽署，所以 SmartScreen 會提示。執行之前用發佈頁嘅 SHA-256 清單核對下載。" } },
+    { "id": "classic", "q": { "en": "Can I turn the animations off?", "yue": "可唔可以閂咗啲動畫？" },
+      "a": { "en": "Yes. Classic look in Appearance swaps every screen to plain standard controls with no animation and uses less memory. Every feature stays.", "yue": "可以。外觀入面嘅「經典外觀」會將所有畫面換成普通標準控件，冇動畫，用少啲記憶體。功能一樣都唔會少。" } },
+    { "id": "updates", "q": { "en": "How do I get updates?", "yue": "點樣更新？" },
+      "a": { "en": "Every push to main builds a new release on GitHub. The installed Host app checks for it and updates in the background; Portable users download the new Portable.exe.", "yue": "每次推送到 main 都會喺 GitHub 建一個新版本。已安裝嘅 Host 會自己檢查同喺背景更新；可攜版就下載新嘅 Portable.exe。" } }
+  ]
+}

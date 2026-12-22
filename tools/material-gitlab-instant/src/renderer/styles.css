@@ -88,3 +88,11 @@ code { font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; }
 .actions--after { margin-top: 16px; }
 .look { margin-top: auto; padding-top: 16px; }
 .look .nav-item { width: 100%; }
+
+/* Frequently asked questions: expandable cards that rise in one after another. */
+.faq-list { display: grid; gap: 12px; }
+.faq-item { animation: rise .5s cubic-bezier(.05,.7,.1,1) both; animation-delay: calc(var(--i, 0) * 50ms); }
+.faq-item summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; list-style: none; }
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item[open] summary { color: var(--primary); }
+.faq-item p { margin: 12px 0 0; }

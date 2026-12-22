@@ -124,6 +124,9 @@ const S: Record<string, Entry> = {
   'run.queued': ['{action} is queued and runs after {after}.', '{action} is in line, right after {after}.', '{action} 已排隊，{after} 之後做。', '{action} 排咗隊，等 {after} 完先做。'],
   'tab.preferences': ['Preferences', 'Preferences', '偏好', '偏好'],
   'tab.appearance': ['Appearance', 'Appearance', '外觀', '外觀'],
+  'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
+  'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
+  'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
   'tab.changelog': ['Changelog', 'Changelog', '更新紀錄', '更新紀錄'],
   'group.host': ['Host', 'Host', '主機', '主機'],
   'group.app': ['App', 'App', '程式', '程式'],
@@ -428,6 +431,7 @@ const TABS: TabDef[] = [
   { id: 'logs', group: 'host', icon: ICONS.receipt_long, render: renderLogs },
   { id: 'confusion', group: 'host', icon: ICONS.help, render: renderConfusion },
   { id: 'settings', group: 'app', icon: ICONS.tune, render: renderSettingsArea },
+  { id: 'faq', group: 'app', icon: ICONS.help, render: renderFaq },
   { id: 'changelog', group: 'app', icon: ICONS.history, render: renderChangelog },
 ];
 const ALL_IDS = TABS.map((tab) => tab.id);
@@ -1523,6 +1527,21 @@ function renderSettingsArea(): HTMLElement {
     }, t(key))));
   page.prepend(pills);
   return page;
+}
+
+// ---- Frequently asked questions (shared with the site and GitLab Instant) -------------------
+type FaqItem = { id: string; q: { en: string; yue: string }; a: { en: string; yue: string } };
+const faqItems: FaqItem[] = (window as unknown as { MATERIAL_FAQ?: FaqItem[] }).MATERIAL_FAQ ?? [];
+function faqText(part: { en: string; yue: string }): string {
+  return prefs.lang === 'yue' ? part.yue : prefs.lang === 'both' ? `${part.en} · ${part.yue}` : part.en;
+}
+function renderFaq(): HTMLElement {
+  return h('section', { class: 'page page--wide', 'aria-labelledby': 'faq-title' },
+    h('h1', { id: 'faq-title' }, t('faq.title')),
+    faqItems.length
+      ? h('div', { class: 'faq-list' }, ...faqItems.map((item, i) => h('details', { class: 'faq-item field', id: `faq-${item.id}`, style: `--i:${i}` },
+        h('summary', {}, faqText(item.q)), h('p', {}, faqText(item.a)))))
+      : h('p', { class: 'muted' }, t('faq.missing')));
 }
 
 function renderConfusion(): HTMLElement {
