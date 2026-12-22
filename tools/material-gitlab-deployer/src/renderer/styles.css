@@ -223,7 +223,7 @@ code, kbd, pre { font-family: var(--mono); }
 .stat--warn::before { background: var(--warn); }
 .stat--bad::before { background: var(--bad); }
 .stat__label { font-size: 0.78rem; color: var(--on-surface-variant); font-weight: 600; }
-.stat__value { font-weight: 600; overflow-wrap: anywhere; }
+.stat__value { font-weight: 600; overflow-wrap: break-word; word-break: normal; }
 
 .actions, .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 button { font: inherit; }
@@ -519,3 +519,11 @@ h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.02em; font-stretch:
 @keyframes dm-hide { to { opacity: 0; transform: scale(2); } }
 @keyframes crash { 0% { opacity: 0; transform: scale(.2); } 20% { opacity: 1; } 100% { opacity: 0; transform: scale(1.2); } }
 @keyframes dm-reveal { to { opacity: 1; transform: none; } }
+
+/* Dropdowns: an M3 outlined field instead of the plain system box. */
+select { appearance: none; min-height: 40px; padding: 0 40px 0 16px; border-radius: 12px; border: 1px solid var(--outline, #857370); color: inherit; font: inherit; cursor: pointer;
+  background: var(--surface-low, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960' fill='%23d8c2bd'%3E%3Cpath d='M480-360 280-560h400L480-360Z'/%3E%3C/svg%3E") no-repeat right 10px center / 22px; }
+select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+select option { background: var(--surface-high, #322825); color: inherit; }
+label > select { margin-left: 12px; }
+.stat__value { font-variant-numeric: tabular-nums; }

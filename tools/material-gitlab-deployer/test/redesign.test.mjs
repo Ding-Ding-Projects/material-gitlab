@@ -76,7 +76,7 @@ test('first account owner is said in setup, appliance guide, console and README'
 
 test('Host has a FAQ tab that reads the shared faq.json', async () => {
   const src = await app();
-  assert.match(src, /\{ id: 'faq', group: 'app', icon: ICONS\.help, render: renderFaq \}/);
+  assert.match(src, /\{ id: 'faq', group: 'app', icon: ICONS\.quiz, render: renderFaq \}/);
   assert.match(src, /MATERIAL_FAQ/);
   const copy = await readFile(new URL('../scripts/copy-assets.mjs', import.meta.url), 'utf8');
   assert.match(copy, /site\/data\/faq\.json/);

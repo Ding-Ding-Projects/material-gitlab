@@ -599,6 +599,22 @@ deployed functionality. Page layout and image placement are unchanged by this as
 
 ## Screens
 
+### Material GitLab Host, recorded
+
+[![Material GitLab Host in its dark Material 3 theme: the Overview page with Docker, container and address cards and the Start GitLab button. Select to play the 26-second recording.](site/evidence/host-recording-2026-12-22-poster.png)](site/evidence/host-recording-2026-12-22.mp4)
+
+A 26-second recording of the built Host window, taken from the window itself (never the screen) on
+an off-screen display by `tools/material-gitlab-deployer/scripts/recording/record.sh`. It clicks
+through one real path: Overview with Update coming soon, Start GitLab and the health check, Setup,
+Settings, the Base64 toolkit, Docs, FAQ, the 🐤 tab and the right-click tab menu. Docker and the
+network are replaced by fixed demo answers in `scripts/recording/preload.cjs`, so the stats are
+demo values. SHA-256 `f4e09b904a8a57c037908c19ba85fe4bbde5ce54b34ba94730786bd82abe4002`. Rerun it after interface changes:
+
+```bash
+cd tools/material-gitlab-deployer && npm run build && scripts/recording/record.sh ../../site/evidence/host-recording-2026-12-22.mp4
+```
+
+
 Captures below are real, taken from the **built** site artifact rather than the source tree, on a
 hidden Windows desktop with an isolated guest browser profile and a background capture by window
 handle. Each has a committed JSON receipt recording its source commit, route, viewport, theme,
