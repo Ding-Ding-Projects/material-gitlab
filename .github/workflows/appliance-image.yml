@@ -41,6 +41,9 @@ jobs:
           # libguestfs boots a small appliance from the host kernel, which must be readable.
           sudo chmod 0644 /boot/vmlinuz-*
           if [ -e /dev/kvm ]; then sudo chmod 0666 /dev/kvm; fi
+          # libguestfs prefers passt for guest networking, which exits at once under sudo on
+          # these runners; without it libguestfs falls back to QEMU user networking.
+          sudo apt-get remove -y passt || true
 
       - name: Download and verify the newest Omnibus package
         id: package
