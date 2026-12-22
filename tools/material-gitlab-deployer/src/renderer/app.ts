@@ -12,6 +12,9 @@ interface HostApi {
   exportLog(text: string): Promise<boolean>;
   checkUpdate(): Promise<UpdateState>;
   building(): Promise<Building>;
+  readVocabulary(): Promise<VocabResult | null>;
+  applyVocabulary(text: string): Promise<VocabResult>;
+  clearVocabulary(): Promise<boolean>;
   restartToUpdate(): Promise<boolean>;
   windowControl(what: 'minimize' | 'maximize' | 'close'): void;
   onOutput(cb: (p: unknown) => void): () => void;
@@ -21,6 +24,7 @@ interface HostApi {
 }
 type Action = 'start' | 'stop' | 'health' | 'status' | 'logs';
 type HostSettings = { hostname: string; httpPort: number; sshPort: number; memoryGb: number; cpus: number };
+type VocabResult = { ok: true; vocabulary: { schemaVersion: 1; entries: Record<string, string> }; headline: string } | { ok: false; error: string };
 type StepState = 'waiting' | 'running' | 'done' | 'failed' | 'skipped';
 type BuildJob = { name: string; state: StepState; url: string; steps: Array<{ name: string; state: StepState; url: string }>; done: number; total: number };
 type Building = { state: 'none' } | { state: 'unknown'; reason: string } | { state: 'building'; run: number; sha: string; title: string; startedAt: string; url: string; estimateMinutes: number | null; jobs: BuildJob[]; done: number; total: number; failedAt: string | null };
@@ -154,6 +158,13 @@ const S: Record<string, Entry> = {
   'menu.open': ['Open', 'Open', '打開', '打開'],
   'menu.up': ['Move up', 'Move up', '向上移', '移上'],
   'menu.down': ['Move down', 'Move down', '向下移', '移落'],
+  'vocab.title': ['Personal vocabulary', 'Your own words', '個人詞彙', '自己啲字'],
+  'vocab.info': ['A local JSON file that swaps this window\'s wording for your own words. You can also drop the file anywhere on the window. It never leaves this computer.', 'Drop or pick a JSON file to swap the wording. Stays on this PC.', '一個本機 JSON 檔，將呢個視窗嘅用字換成你自己嘅字。都可以將個檔拖到視窗任何位置。唔會離開呢部電腦。', '拖或者揀個 JSON 檔換字，淨係留喺本機。'],
+  'vocab.none': ['No file loaded. Original wording is shown.', 'No file yet.', '未載入檔案，顯示原本用字。', '未有檔案。'],
+  'vocab.loaded': ['Loaded: {n} words replaced.', '{n} words swapped.', '已載入：換咗 {n} 個字。', '換咗 {n} 個字。'],
+  'vocab.pick': ['Choose a JSON file', 'Pick a file', '揀 JSON 檔', '揀檔'],
+  'vocab.clear': ['Clear and use original wording', 'Clear', '清除，用返原本用字', '清除'],
+  'vocab.bad': ['That file was not applied: {why} Nothing changed.', 'Not applied: {why} Nothing changed.', '冇套用：{why} 乜都冇變。', '冇用到：{why} 冇變。'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -367,7 +378,24 @@ function pick(entry: Entry, which: 'en' | 'yue'): string {
   if (which === 'en') return prefs.funnyEn >= 3 ? entry[1] : entry[0];
   return prefs.funnyYue >= 3 ? entry[3] : entry[2];
 }
+// ---- Personal vocabulary (applied to every string t() returns) ------------------------------
+let vocabRules: Array<[RegExp, string]> = [];
+const escapeRx = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function compileVocabulary(entries: Record<string, string>): Array<[RegExp, string]> {
+  // Longest phrases first, whole words only, any case.
+  return Object.keys(entries).filter((k) => k !== 'private vocabulary').sort((a, b) => b.length - a.length)
+    .map((k) => [new RegExp(`(?<![\\p{L}\\p{N}])${escapeRx(k)}(?![\\p{L}\\p{N}])`, 'giu'), entries[k]] as [RegExp, string]);
+}
+function applyWording(text: string, rules = vocabRules): string {
+  let out = text;
+  for (const [rx, to] of rules) out = out.replace(rx, (m) => (/^\p{Lu}/u.test(m) && /^\p{Ll}/u.test(to) ? to[0].toUpperCase() + to.slice(1) : to));
+  return out;
+}
+
 function t(key: string, vars: Record<string, string | number> = {}): string {
+  return applyWording(tRaw(key, vars));
+}
+function tRaw(key: string, vars: Record<string, string | number> = {}): string {
   const entry = S[key];
   if (!entry) return key;
   const fill = (s: string) => s.replace(/\{(\w+)\}/g, (_m, k) => String(vars[k] ?? ''));
@@ -1282,6 +1310,7 @@ function renderPreferences(): HTMLElement {
         h('input', { type: 'number', id: 'mess-from', min: 0, max: 23, value: prefs.mess.quietFrom, onchange: (e: Event) => { prefs.mess.quietFrom = Math.min(23, Math.max(0, Number((e.target as HTMLInputElement).value) || 0)); save('mess.quietFrom'); } }),
         h('span', {}, '–'),
         h('input', { type: 'number', id: 'mess-to', min: 0, max: 23, value: prefs.mess.quietTo, 'aria-label': t('pref.mess.quiet'), onchange: (e: Event) => { prefs.mess.quietTo = Math.min(23, Math.max(0, Number((e.target as HTMLInputElement).value) || 0)); save('mess.quietTo'); } }))),
+    renderVocabularyBlock(),
     funny('funnyEn', 'pref.funnyEn'),
     funny('funnyYue', 'pref.funnyYue'),
     block(`${t('pref.name')} ${t('pref.name.info')}`,
@@ -1486,6 +1515,49 @@ function checkMess(): void {
   renderMess(true);
 }
 
+// ---- Personal vocabulary: settings, drop anywhere, celebration ------------------------------
+let vocabCount = 0;
+let vocabError = '';
+function setVocabulary(r: VocabResult | null): void {
+  vocabRules = r && r.ok ? compileVocabulary(r.vocabulary.entries) : [];
+  vocabCount = vocabRules.length;
+}
+function celebrate(headline: string): void {
+  document.getElementById('vocab-party')?.remove();
+  const party = h('div', { class: 'vocab-party', id: 'vocab-party', 'aria-hidden': 'true' }, h('span', { class: 'vocab-party__headline' }, headline));
+  document.body.append(party);
+  const live = document.getElementById('vocab-live');
+  if (live) live.textContent = headline;
+  setTimeout(() => party.classList.add('vocab-party--out'), 3400);
+  setTimeout(() => party.remove(), 4000);
+}
+async function applyVocabularyText(text: string): Promise<void> {
+  const r = await host.applyVocabulary(text);
+  if (!r.ok) { vocabError = r.error; render(); return; }
+  vocabError = '';
+  setVocabulary(r);
+  render();
+  celebrate(r.headline);
+}
+function renderVocabularyBlock(): HTMLElement {
+  return h('div', { class: 'pref', 'data-search': `${t('vocab.title')} ${t('vocab.info')} json`.toLowerCase() },
+    h('div', { class: 'field__head' }, h('h2', {}, t('vocab.title')), ...infoButton('vocab.info', 'pref-vocab')),
+    h('p', { class: 'muted', id: 'vocab-status' }, vocabCount ? t('vocab.loaded', { n: vocabCount }) : t('vocab.none')),
+    vocabError ? h('p', { class: 'note note--bad', role: 'alert' }, t('vocab.bad', { why: vocabError })) : null,
+    h('div', { class: 'row' },
+      h('label', { class: 'tonal-btn', for: 'vocab-file' }, t('vocab.pick')),
+      h('input', { type: 'file', id: 'vocab-file', accept: '.json,application/json', class: 'visually-hidden', onchange: async (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) await applyVocabularyText(await f.text()); } }),
+      vocabCount ? h('button', { type: 'button', class: 'text-btn', onclick: async () => { await host.clearVocabulary(); setVocabulary(null); render(); } }, t('vocab.clear')) : null));
+}
+document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', (e) => {
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  e.preventDefault();
+  if (!/\.json$/i.test(file.name) && file.type !== 'application/json') { vocabError = 'Only a .json file can be dropped here.'; render(); return; }
+  void file.text().then(applyVocabularyText);
+});
+
 // ---- Command palette -----------------------------------------------------------------------
 type Command = { label: string; run: () => void; hint?: string };
 function commands(): Command[] {
@@ -1644,8 +1716,8 @@ function applyDocument(): void {
   if (look && look.getAttribute('href') !== sheet) look.setAttribute('href', sheet);
   root.style.fontSize = `${prefs.fontScale}%`;
   const name = prefs.displayName || 'Material GitLab Host';
-  $('#display-name').textContent = name;
-  document.title = name;
+  $('#display-name').textContent = applyWording(name);
+  document.title = applyWording(name);
   const timer = $('#timer');
   timer.hidden = !prefs.adhd.timer;
 }
@@ -1755,6 +1827,8 @@ setInterval(checkMess, 60 * 1000);
 setTimeout(() => void pollBuilding(), 3000);
 setInterval(() => void pollBuilding(), 2 * 60 * 1000);
 setTimeout(checkMess, 5000);
+
+void host.readVocabulary().then((r) => { setVocabulary(r); render(); }).catch(() => undefined);
 
 reconcileTabs();
 if (!prefs.setup.done && prefs.tabs.active === 'overview' && !userSet.has('tabs.active')) prefs.tabs.active = 'setup';

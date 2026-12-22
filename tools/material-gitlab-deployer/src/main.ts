@@ -12,6 +12,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { HOST_ACTIONS, isHostAction, parseHealth, safeExternalUrl, type HostAction } from './core/actions';
 import { readSettings, validateSettings, writeSettings } from './core/envFile';
 import { isNewer, parseReleases, versionOf } from './core/releases';
+import { validateVocabulary } from './core/vocabulary';
 import { LAUNCHER_DIR_NAME, addToPath, launcherScript, removeFromPath } from './core/pathLauncher';
 import { RUNS_API, jobsApi, pickBuilding, summarize, type Building } from './core/building';
 
@@ -297,6 +298,21 @@ function registerIpc(getWindow: () => BrowserWindow | null): void {
     spawnSync('taskkill', ['/PID', String(running.child.pid), '/T', '/F'], { windowsHide: true });
     return true;
   });
+
+  // Personal vocabulary lives only in this app's own data folder.
+  const vocabPath = () => join(app.getPath('userData'), 'personal-vocabulary.json');
+  ipcMain.handle('vocab:read', async () => {
+    try { const r = validateVocabulary(await readFile(vocabPath(), 'utf8')); return r.ok ? r : null; } catch { return null; }
+  });
+  ipcMain.handle('vocab:apply', async (_event, text: unknown) => {
+    if (typeof text !== 'string') return { ok: false, error: 'Choose a JSON file.' };
+    const r = validateVocabulary(text);
+    if (!r.ok) return r;
+    await mkdir(app.getPath('userData'), { recursive: true });
+    await writeFile(vocabPath(), JSON.stringify(r.vocabulary), 'utf8');
+    return r;
+  });
+  ipcMain.handle('vocab:clear', async () => { await rm(vocabPath(), { force: true }); return true; });
 
   ipcMain.handle('settings:read', async () => {
     if (!existsSync(envPath())) return { exists: false };

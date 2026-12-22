@@ -131,3 +131,16 @@ test('the Host and Instant copies of the PATH helper match', async () => {
   assert.match(main, /syncCommandOnPath\(flag, 'material-gitlab-host'/);
   assert.match(main, /if \(before === null\) return;/);
 });
+
+test('personal vocabulary: validated in full, bounded, headline from the file', () => {
+  const { validateVocabulary } = require('../dist/core/vocabulary.js');
+  const good = validateVocabulary(JSON.stringify({ schemaVersion: 1, entries: { 'download machine': 'helper', 'private vocabulary': 'My words' } }));
+  assert.equal(good.ok, true);
+  assert.equal(good.headline, 'My words');
+  assert.equal(validateVocabulary(JSON.stringify({ schemaVersion: 1, entries: { a: 'b' } })).headline, 'Personal wording applied');
+  for (const bad of ['nope', '[]', JSON.stringify({ schemaVersion: 2, entries: {} }), JSON.stringify({ schemaVersion: 1, entries: { a: 1 } }),
+    JSON.stringify({ schemaVersion: 1, entries: { ['x'.repeat(161)]: 'y' } }), JSON.stringify({ schemaVersion: 1, entries: { a: 'y'.repeat(1001) } }),
+    '{"schemaVersion":1,"entries":{"__proto__":"x"}}', 'x'.repeat(256 * 1024 + 1)]) {
+    assert.equal(validateVocabulary(bad).ok, false, bad.slice(0, 40));
+  }
+});

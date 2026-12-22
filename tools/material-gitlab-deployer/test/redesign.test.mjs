@@ -121,3 +121,13 @@ test('tab right-click menu shows each working shortcut from the same table the k
   assert.equal(aria({ key: 'p', ctrl: true }), 'Control+P');
   assert.equal(aria({ key: 'Delete' }), 'Delete');
 });
+
+test('personal vocabulary reaches every t() string, takes a drop anywhere, and celebrates', async () => {
+  const src = await app();
+  assert.match(src, /function t\(key: string, vars: Record<string, string \| number> = \{\}\): string \{\n  return applyWording\(tRaw\(key, vars\)\);/);
+  assert.match(src, /document\.addEventListener\('drop'/);
+  assert.match(src, /renderVocabularyBlock\(\),/);
+  assert.match(src, /'vocab-party'/);
+  const main = await readFile(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /ipcMain\.handle\('vocab:apply'/);
+});

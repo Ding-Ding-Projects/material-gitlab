@@ -474,3 +474,13 @@ h1 { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.02em; font-stretch:
 .menu__label { flex: 1; }
 .menu__key { font: inherit; font-size: .85em; opacity: .7; }
 @keyframes menu-in { from { opacity: 0; transform: scale(.85, .6); } }
+
+/* Personal vocabulary celebration: full window, never blocks clicks, headline only. */
+.vocab-party { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; pointer-events: none; background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--primary) 30%, transparent), transparent 70%); animation: party-in .6s cubic-bezier(.05,.7,.1,1) both; }
+.vocab-party__headline { font-size: clamp(2.5rem, 8vw, 6rem); font-weight: 800; letter-spacing: -.03em; color: var(--primary); animation: party-pop .8s cubic-bezier(.34,1.56,.64,1) both; }
+.vocab-party--out { animation: party-out .6s ease-in both; }
+@keyframes party-in { from { opacity: 0; } }
+@keyframes party-pop { from { transform: scale(.4) rotate(-6deg); opacity: 0; } }
+@keyframes party-out { to { opacity: 0; transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .vocab-party, .vocab-party__headline, .vocab-party--out { animation-name: party-in; } }
+:root[data-motion="reduce"] .vocab-party, :root[data-motion="reduce"] .vocab-party__headline { animation-name: party-in; }
