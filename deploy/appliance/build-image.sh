@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the Material GitLab appliance image: a Debian 12 cloud image with this fork's
+# Builds the Material GitLab appliance image: an Ubuntu 24.04 cloud image with this fork's
 # GitLab package installed and a first-boot service that configures it for the machine's
 # address. Inputs are verified against their published checksums before use.
 #
-# Usage: build-image.sh <gitlab .deb> <output directory> <folder of Debian 12 .debs it needs>
+# Usage: build-image.sh <gitlab .deb> <output directory> <folder of Ubuntu 24.04 .debs it needs>
 # The guest has no network during the build, so dependencies come in as files.
 # Needs: libguestfs-tools, qemu-utils, zstd, curl, and a readable /boot/vmlinuz.
 set -euo pipefail
@@ -16,11 +16,13 @@ WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
 mkdir -p "$OUT"
 
-BASE_URL='https://cloud.debian.org/images/cloud/bookworm/latest'
-BASE='debian-12-genericcloud-amd64.qcow2'
+# The GitLab package is built on Ubuntu 24.04, so the appliance uses the same base: its
+# embedded Ruby needs that release's glibc.
+BASE_URL='https://cloud-images.ubuntu.com/noble/current'
+BASE='noble-server-cloudimg-amd64.img'
 curl -fsSLo "$WORK/$BASE" "$BASE_URL/$BASE"
-curl -fsSLo "$WORK/SHA512SUMS" "$BASE_URL/SHA512SUMS"
-(cd "$WORK" && grep " $BASE\$" SHA512SUMS | sha512sum -c -)
+curl -fsSLo "$WORK/SHA256SUMS" "$BASE_URL/SHA256SUMS"
+(cd "$WORK" && grep " \*\?$BASE\$" SHA256SUMS | sha256sum -c -)
 
 # Grow the disk so the package (about 3 GB unpacked) and repositories fit.
 qemu-img create -f qcow2 "$WORK/appliance.qcow2" 32G
