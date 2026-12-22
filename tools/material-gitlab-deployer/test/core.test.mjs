@@ -180,3 +180,24 @@ test('Actions disabled: GitHub 422 says so, other errors stay ordinary', () => {
   assert.equal(classifyActionsError(422, JSON.stringify({ message: 'Validation Failed' }), 'x'), null);
   assert.equal(classifyActionsError(500, JSON.stringify({ message: 'Actions has been disabled' }), 'x'), null);
 });
+
+test('drawing board: pen widths, Shift lock, partial erase and SVG export', async () => {
+  const { readFile: rf } = await import('node:fs/promises');
+  const src = await rf(new URL('../src/renderer/draw.js', import.meta.url), 'utf8');
+  const sandbox = {};
+  new Function('globalThis', 'window', src)(sandbox, sandbox);
+  const D = sandbox.MaterialDraw;
+  assert.equal(D.PENS.length, 7);
+  const by = (id) => D.PENS.find((p) => p.id === id);
+  assert.ok(D.segmentWidth(by('pen'), 1, 0, 0) > D.segmentWidth(by('pen'), 1, 3, 0), 'pen thins with speed');
+  assert.equal(D.segmentWidth(by('fineliner'), 1, 0, 0), D.segmentWidth(by('fineliner'), 1, 3, 0), 'fineliner is constant');
+  assert.notEqual(D.segmentWidth(by('fountain'), 1, 1, 0), D.segmentWidth(by('fountain'), 1, 1, Math.PI / 4), 'fountain pen follows direction');
+  const locked = D.lockPoint({ x: 0, y: 0 }, { x: 10, y: 1, t: 5 });
+  assert.equal(Math.round(locked.y), 0);
+  const stroke = { pen: 'pen', colour: '#000', size: 1, points: [0, 10, 20, 30, 40].map((x, i) => ({ x, y: 0, t: i })) };
+  const cut = D.eraseAt([stroke], 20, 0, 2);
+  assert.equal(cut.length, 2, 'erasing the middle splits the stroke');
+  const svg = D.toSvg(cut, 100, 50, '#fff');
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="100" height="50"/);
+  assert.equal((svg.match(/<line /g) || []).length, 2);
+});

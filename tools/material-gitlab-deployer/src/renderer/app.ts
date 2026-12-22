@@ -185,6 +185,8 @@ const S: Record<string, Entry> = {
   'docs.bad': ['That pattern is not valid; showing every article.', 'Bad pattern; showing all.', '樣式唔啱，顯示全部文章。', '樣式唔啱。'],
   'docs.none': ['No article matches.', 'Nothing matches.', '冇文章符合。', '冇嘢啱。'],
   'docs.count': ['{n} of {total} articles', '{n}/{total}', '{total} 篇入面 {n} 篇', '{n}/{total}'],
+  'draw.title': ['Drawing board', 'Draw', '畫板', '畫畫'],
+  'draw.lead': ['Draw or annotate with seven pens. Keys 1 to 7 pick a pen, E the eraser, Shift keeps a line straight. Strokes stay on this computer.', 'Seven pens, 1 to 7; E erases; Shift for straight lines.', '用七支筆畫畫或者標註。1 至 7 揀筆，E 係擦膠，Shift 畫直線。筆跡只留喺呢部電腦。', '七支筆，1 至 7 揀，E 擦，Shift 直線。'],
   'tab.tools': ['Tools', 'Tools', '工具', '工具'],
   'b64.title': ['Base64 toolkit', 'Base64 toolkit', 'Base64 工具', 'Base64 工具'],
   'b64.lead': ['Encode and decode text, files and data: URLs on this computer. Nothing is uploaded.', 'Base64 for text, files and data: URLs. All local.', '喺呢部電腦將文字、檔案同 data: 網址編碼同解碼，唔會上載。', '本機搞掂 Base64，唔上載。'],
@@ -1995,6 +1997,7 @@ type B64 = {
   sniff(b: Uint8Array): string; sha256(b: Uint8Array): Promise<string>;
 };
 const B64 = (window as unknown as { MaterialBase64?: B64 }).MaterialBase64;
+let toolPage: 'base64' | 'draw' = 'base64';
 const b64 = { mode: 'text' as 'text' | 'file' | 'data', dir: 'encode' as 'encode' | 'decode', variant: 'standard', pad: true, strict: true, encoding: 'utf-8', input: '', note: '', job: null as null | { name: string; done: number; total: number; paused: boolean; cancelled: boolean }, result: null as null | { url: string; name: string; info: string; verified: string; preview: string } };
 function b64Output(): { text: string; error: string } {
   if (!B64 || !b64.input) return { text: '', error: '' };
@@ -2042,12 +2045,23 @@ async function b64File(file: File): Promise<void> {
   b64.job = null; b64.note = ''; playCue('ok'); render();
 }
 function renderTools(): HTMLElement {
+  const pick = segmented(t('tab.tools'), toolPage, [['base64', t('b64.title')], ['draw', t('draw.title')]], (v) => { toolPage = v as typeof toolPage; render(); }, 'tool-page');
+  if (toolPage === 'draw') {
+    const board = h('div', { id: 'draw-board' });
+    const D = (window as unknown as { MaterialDraw?: { mount(el: HTMLElement, o: { storageKey: string; say: (x: string) => string; background: () => string }): unknown } }).MaterialDraw;
+    queueMicrotask(() => D?.mount(board, { storageKey: 'material-gitlab-host.drawing.v1', say: applyWording, background: () => '#fffbff' }));
+    return h('section', { class: 'page page--wide', 'aria-labelledby': 'tools-title' }, h('h1', { id: 'tools-title' }, t('draw.title')), h('p', { class: 'lead' }, t('draw.lead')), pick, board);
+  }
+  return renderBase64(pick);
+}
+function renderBase64(pick: HTMLElement): HTMLElement {
   const seg = (label: string, value: string, opts: Array<[string, string]>, set: (v: string) => void, id: string) => segmented(label, value, opts, (v) => { set(v); render(); }, id);
   const out = b64.mode === 'file' ? { text: '', error: '' } : b64Output();
   const job = b64.job;
   return h('section', { class: 'page page--wide', 'aria-labelledby': 'tools-title' },
     h('h1', { id: 'tools-title' }, t('b64.title')),
     h('p', { class: 'lead' }, t('b64.lead')),
+    pick,
     h('div', { class: 'field b64' },
       seg(t('b64.title'), b64.mode, [['text', t('b64.text')], ['file', t('b64.file')], ['data', t('b64.data')]], (v) => { b64.mode = v as typeof b64.mode; }, 'b64-mode'),
       seg(t('b64.encode'), b64.dir, [['encode', t('b64.encode')], ['decode', t('b64.decode')]], (v) => { b64.dir = v as typeof b64.dir; }, 'b64-dir'),
