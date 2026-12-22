@@ -201,3 +201,25 @@ test('drawing board: pen widths, Shift lock, partial erase and SVG export', asyn
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="100" height="50"/);
   assert.equal((svg.match(/<line /g) || []).length, 2);
 });
+
+test('private problem log: redaction, grouping, stable batch ids, hourly limit and safety checks', () => {
+  const P = require('../dist/core/problemLog.js');
+  let q = [];
+  q = P.addRecord(q, { category: 'host-action', code: 'start:1', at: '2026-12-22T10:00:00Z', version: '1.0.0' });
+  q = P.addRecord(q, { category: 'host-action', code: 'start:1', at: '2026-12-22T11:00:00Z', version: '1.0.1' });
+  q = P.addRecord(q, { category: 'Host Action C:\\Users\\tom secret=abc', code: 'x y', at: '2026-12-22T09:00:00Z', version: '1' });
+  assert.equal(q[2].category, 'hostactionc:userstomsecretabc');
+  assert.doesNotMatch(JSON.stringify(q), /[\\ =]/);
+  const b1 = P.makeBatch(q, new Date('2026-12-22T12:00:00Z'));
+  const b2 = P.makeBatch(q, new Date('2026-12-22T13:00:00Z'));
+  assert.equal(b1.id, b2.id, 'same records, same batch id');
+  assert.equal(b1.entries[0].count, 2);
+  assert.deepEqual(b1.entries[0].versions, ['1.0.0', '1.0.1']);
+  assert.equal(P.batchPath(b1), `problems/2026/12/22/${b1.id}.json`);
+  assert.equal(P.nextAttempt(1000, 0), 1000 + P.HOUR);
+  assert.equal(P.nextAttempt(1000, 3), 1000 + P.HOUR + 4 * P.HOUR);
+  const saved = { login: 'me', id: 5, owner: 'me', name: 'log' };
+  assert.deepEqual(P.sendBlockers(saved, { login: 'me', owner: 'me', name: 'log', id: 5, private: true, push: true }), []);
+  assert.deepEqual(P.sendBlockers(saved, { login: 'other', owner: 'me', name: 'log2', id: 5, private: false, push: false }), ['account-changed', 'repo-renamed', 'repo-public', 'no-write-access']);
+  assert.equal(P.makeBatch([], new Date()), null);
+});
