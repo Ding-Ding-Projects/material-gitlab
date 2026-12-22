@@ -179,7 +179,8 @@ function renderDocs(): string {
   const current = DOCS.find((d) => d.id === docOpen) ?? shown[0];
   const article = current && MD ? (MD.articleHasOwnTitle(current.body) ? '' : `<h2>${escapeHtml(current.title)}</h2>`) + MD.markdownToHtml(current.body) : '<p class="empty">The articles were not included in this build.</p>';
   const list = shown.length ? `<ul>${shown.map((d, i) => `<li style="--i:${i}"><button type="button" class="docs__item${current?.id === d.id ? ' docs__item--on' : ''}" data-doc="${escapeHtml(d.id)}"${current?.id === d.id ? ' aria-current="page"' : ''}>${escapeHtml(d.title)}</button></li>`).join('')}</ul>` : '<p class="empty">No article matches.</p>';
-  return `<header class="topbar"><div><p class="eyebrow">Works with no internet</p><h1>Documentation</h1></div></header><div class="docs"><nav class="docs__list" aria-label="Articles"><input type="search" id="docs-search" aria-label="Search articles (pattern)" placeholder="Search articles (pattern)" value="${escapeHtml(docQuery)}" />${bad ? '<p class="m3-field__support--error" role="alert">That pattern is not valid; showing every article.</p>' : ''}<p class="eyebrow" role="status">${shown.length} of ${DOCS.length} articles</p>${list}</nav><article class="card doc-article" id="doc-article">${article}</article></div>`;
+  const vocab = `<div class="card vocab"><h2>Personal vocabulary</h2><p class="hint">A local JSON file that swaps this window's wording for your own words. Drop it anywhere on the window or pick it here. It never leaves this computer.</p><p>${vocabRules.length ? `Loaded: ${vocabRules.length} words replaced.` : 'No file loaded. Original wording is shown.'}</p>${vocabNote ? `<p class="m3-field__support--error" role="alert">${escapeHtml(vocabNote)}</p>` : ''}<div class="actions"><label class="button secondary" for="vocab-file">Choose a JSON file</label><input type="file" id="vocab-file" accept=".json,application/json" hidden />${vocabRules.length ? '<button type="button" class="button secondary" id="vocab-clear">Clear and use original wording</button>' : ''}</div></div>`;
+  return `<header class="topbar"><div><p class="eyebrow">Works with no internet</p><h1>Documentation</h1></div></header>${vocab}<div class="docs"><nav class="docs__list" aria-label="Articles"><input type="search" id="docs-search" aria-label="Search articles (pattern)" placeholder="Search articles (pattern)" value="${escapeHtml(docQuery)}" />${bad ? '<p class="m3-field__support--error" role="alert">That pattern is not valid; showing every article.</p>' : ''}<p class="eyebrow" role="status">${shown.length} of ${DOCS.length} articles</p>${list}</nav><article class="card doc-article" id="doc-article">${article}</article></div>`;
 }
 function wireDocs(): void {
   appRoot.querySelectorAll<HTMLButtonElement>('[data-doc]').forEach((b) => b.addEventListener('click', () => { docOpen = b.dataset.doc ?? ''; render(); }));
@@ -213,6 +214,75 @@ function playCue(cue: 'ok' | 'fail'): void {
   } catch { /* no audio device */ }
 }
 
+// Personal vocabulary: a local JSON file (schemaVersion 1, entries) dropped anywhere on the
+// window or picked on the Documentation page swaps the wording everywhere it shows. Validated in
+// full first; a bad file changes nothing. Kept only in this window's local storage.
+const VOCAB_KEY = 'material-gitlab-instant.vocabulary.v1';
+type VocabFile = { schemaVersion: 1; entries: Record<string, string> };
+function validateVocabulary(text: string): { ok: true; file: VocabFile; headline: string } | { ok: false; error: string } {
+  if (new TextEncoder().encode(text).byteLength > 256 * 1024) return { ok: false, error: 'The file is larger than 256 KB.' };
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return { ok: false, error: 'The file is not valid JSON.' }; }
+  const obj = parsed as { schemaVersion?: unknown; entries?: unknown };
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || obj.schemaVersion !== 1 || !obj.entries || typeof obj.entries !== 'object' || Array.isArray(obj.entries)) return { ok: false, error: 'Expected an object with schemaVersion 1 and entries.' };
+  const entries: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj.entries as Record<string, unknown>)) {
+    if (!k.trim() || [...k].length > 160 || k === '__proto__' || k === 'constructor' || k === 'prototype' || typeof v !== 'string' || [...v].length > 1000) return { ok: false, error: 'An entry has a bad key or value.' };
+    entries[k] = v;
+  }
+  return { ok: true, file: { schemaVersion: 1, entries }, headline: (entries['private vocabulary'] ?? '').trim() || 'Personal wording applied' };
+}
+const escapeRx = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+let vocabRules: Array<[RegExp, string]> = [];
+let vocabNote = '';
+function setVocabulary(entries: Record<string, string> | null): void {
+  vocabRules = entries ? Object.keys(entries).filter((k) => k !== 'private vocabulary').sort((a, b) => b.length - a.length)
+    .map((k) => [new RegExp(`(?<![\\p{L}\\p{N}])${escapeRx(k)}(?![\\p{L}\\p{N}])`, 'giu'), entries[k]] as [RegExp, string]) : [];
+}
+function applyWording(text: string): string {
+  let out = text;
+  for (const [rx, to] of vocabRules) out = out.replace(rx, (m) => (/^\p{Lu}/u.test(m) && /^\p{Ll}/u.test(to) ? to[0].toUpperCase() + to.slice(1) : to));
+  return out;
+}
+function applyWordingToPage(): void {
+  if (!vocabRules.length) return;
+  const walker = document.createTreeWalker(appRoot, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue && n.parentElement?.tagName !== 'CODE') n.nodeValue = applyWording(n.nodeValue);
+  appRoot.querySelectorAll<HTMLElement>('[aria-label],[placeholder],[title]').forEach((el) => {
+    for (const attr of ['aria-label', 'placeholder', 'title']) { const v = el.getAttribute(attr); if (v) el.setAttribute(attr, applyWording(v)); }
+  });
+  document.title = applyWording('GitLab Instant');
+}
+try { const saved = localStorage.getItem(VOCAB_KEY); if (saved) { const r = validateVocabulary(saved); if (r.ok) setVocabulary(r.file.entries); } } catch { /* storage blocked */ }
+function celebrate(headline: string): void {
+  document.getElementById('vocab-party')?.remove();
+  const party = document.createElement('div');
+  party.id = 'vocab-party'; party.className = 'vocab-party'; party.setAttribute('aria-hidden', 'true');
+  const span = document.createElement('span'); span.className = 'vocab-party__headline'; span.textContent = headline;
+  party.append(span); document.body.append(party);
+  const live = document.getElementById('vocab-live'); if (live) live.textContent = headline;
+  setTimeout(() => party.classList.add('vocab-party--out'), 3400);
+  setTimeout(() => party.remove(), 4000);
+}
+function applyVocabularyText(text: string): void {
+  const r = validateVocabulary(text);
+  if (!r.ok) { vocabNote = `That file was not applied: ${r.error} Nothing changed.`; view = 'docs'; playCue('fail'); render(); return; }
+  vocabNote = '';
+  try { localStorage.setItem(VOCAB_KEY, JSON.stringify(r.file)); } catch { /* storage blocked: applies for this session */ }
+  setVocabulary(r.file.entries);
+  playCue('ok');
+  render();
+  celebrate(r.headline);
+}
+document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', (e) => {
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  e.preventDefault();
+  if (!/\.json$/i.test(file.name) && file.type !== 'application/json') { vocabNote = 'Only a .json personal vocabulary file can be dropped here.'; view = 'docs'; playCue('fail'); render(); return; }
+  void file.text().then(applyVocabularyText);
+});
+
 function render(): void {
   const body = view === 'plan' ? renderPlan() : view === 'activity' ? renderActivity() : view === 'faq' ? renderFaq() : view === 'docs' ? renderDocs() : renderConnect();
   root.innerHTML = `<div class="app-shell"><aside class="rail"><div class="logo">GitLab Instant</div><p class="eyebrow">Local instance access</p><nav aria-label="Primary">${navItem('connect', 'Connect', 'link')}${navItem('plan', 'Deployment plan', 'map')}${navItem('activity', 'Activity', 'history', activity.length)}${navItem('docs', 'Documentation', 'menu_book')}${navItem('faq', 'Questions', 'help')}</nav><div class="look"><button class="nav-item" type="button" id="classic-look" role="switch" aria-checked="${classic}">${icon('style')}<span>Classic look</span><span class="nav-count">${classic ? 'On' : 'Off'}</span></button><button class="nav-item" type="button" id="sound-switch" role="switch" aria-checked="${sounds}">${icon('volume_up')}<span>Sounds</span><span class="nav-count">${sounds ? 'On' : 'Off'}</span></button></div></aside><section class="content">${body}</section></div>`;
@@ -223,7 +293,10 @@ function render(): void {
   appRoot.querySelector<HTMLButtonElement>('#classic-look')?.addEventListener('click', () => { classic = !classic; try { localStorage.setItem(LOOK_KEY, classic ? '1' : '0'); } catch { /* storage blocked */ } applyLook(); render(); });
   appRoot.querySelector<HTMLButtonElement>('#sound-switch')?.addEventListener('click', () => { sounds = !sounds; try { localStorage.setItem(SOUND_KEY, sounds ? '1' : '0'); } catch { /* storage blocked */ } render(); playCue('ok'); });
   if (view === 'docs') wireDocs();
+  appRoot.querySelector<HTMLInputElement>('#vocab-file')?.addEventListener('change', async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) applyVocabularyText(await f.text()); });
+  appRoot.querySelector<HTMLButtonElement>('#vocab-clear')?.addEventListener('click', () => { try { localStorage.removeItem(VOCAB_KEY); } catch { /* ignore */ } setVocabulary(null); render(); });
   appRoot.querySelector<HTMLButtonElement>('#clear-activity')?.addEventListener('click', () => { activity = []; try { localStorage.removeItem(ACTIVITY_KEY); } catch { /* ignore */ } render(); });
+  applyWordingToPage();
 }
 
 // "Did you clean the mess yet?": a small note at most once every 3 hours, shared across windows

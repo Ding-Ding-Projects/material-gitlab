@@ -72,3 +72,11 @@ test('action sounds follow readiness and opening, with a switch in the rail', ()
   assert.match(app, /playCue\(readiness\.state === 'ready' \? 'ok' : 'fail'\)/);
   assert.match(app, /playCue\(result\.opened \? 'ok' : 'fail'\)/);
 });
+
+test('personal vocabulary: drop anywhere or pick a file, validated first, applied to every text', () => {
+  const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
+  assert.match(app, /document\.addEventListener\('drop'/);
+  assert.match(app, /function validateVocabulary\(text: string\)/);
+  assert.match(app, /applyWordingToPage\(\);\n\}/);
+  assert.match(app, /'vocab-party'/);
+});
