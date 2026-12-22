@@ -105,3 +105,19 @@ test('clean-up reminder: once per 3 hours, both sentences, quiet hours, can be p
   assert.equal(quiet(12, 9, 17), true);
   assert.equal(quiet(5, 5, 5), false);
 });
+
+test('tab right-click menu shows each working shortcut from the same table the keys use', async () => {
+  const src = await app();
+  assert.match(src, /openTabMenu\(id, e\.clientX, e\.clientY\)/);
+  assert.doesNotMatch(src, /oncontextmenu: \(e: MouseEvent\) => \{\s*e\.preventDefault\(\);\s*togglePin\(id\);/);
+  assert.match(src, /const cmd = TAB_COMMANDS\.find\(\(c\) => c\.shortcut && keyMatches\(e, c\.shortcut\)/);
+  assert.match(src, /'aria-keyshortcuts': c\.shortcut \? shortcutAria\(c\.shortcut\) : undefined/);
+  const body = (name) => src.match(new RegExp(`function ${name}\\(s: Shortcut\\): string \\{\\n  (return [^\\n]+)\\n\\}`))[1];
+  const KEY_NAMES = { ArrowUp: '↑', ArrowDown: '↓', Delete: 'Del', Enter: 'Enter' };
+  const text = new Function('KEY_NAMES', 's', body('shortcutText')).bind(null, KEY_NAMES);
+  const aria = new Function('s', body('shortcutAria'));
+  assert.equal(text({ key: 'p', ctrl: true }), 'Ctrl+P');
+  assert.equal(text({ key: 'ArrowUp', alt: true }), 'Alt+↑');
+  assert.equal(aria({ key: 'p', ctrl: true }), 'Control+P');
+  assert.equal(aria({ key: 'Delete' }), 'Delete');
+});

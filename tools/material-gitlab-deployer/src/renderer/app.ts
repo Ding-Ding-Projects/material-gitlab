@@ -151,6 +151,9 @@ const S: Record<string, Entry> = {
   'soon.step.done': ['Done', 'Done', '完成', '搞掂'],
   'soon.step.failed': ['Failed', 'Failed', '失敗', '爆咗'],
   'soon.step.skipped': ['Skipped', 'Skipped', '略過', '跳過'],
+  'menu.open': ['Open', 'Open', '打開', '打開'],
+  'menu.up': ['Move up', 'Move up', '向上移', '移上'],
+  'menu.down': ['Move down', 'Move down', '向下移', '移落'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -649,7 +652,7 @@ function renderStripList(): void {
             onkeydown: (e: KeyboardEvent) => onTabKey(e, id),
             oncontextmenu: (e: MouseEvent) => {
               e.preventDefault();
-              togglePin(id);
+              openTabMenu(id, e.clientX, e.clientY);
             },
           },
           h('span', { class: 'tab__icon-wrap', 'aria-hidden': 'true' }),
@@ -705,14 +708,56 @@ function onTabKey(e: KeyboardEvent, id: string): void {
   } else if (e.key === 'Home' || e.key === 'End') {
     e.preventDefault();
     document.querySelector<HTMLElement>(`[data-tab="${ids[e.key === 'Home' ? 0 : ids.length - 1]}"]`)?.focus();
-  } else if (e.key === 'Delete' && !prefs.tabs.pinned.includes(id)) {
+  } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
     e.preventDefault();
-    closeTab(id);
-    document.querySelector<HTMLElement>('[data-tab]')?.focus();
-  } else if (e.key.toLowerCase() === 'p' && e.ctrlKey) {
-    e.preventDefault();
-    togglePin(id);
+    const r = (e.target as HTMLElement).getBoundingClientRect();
+    openTabMenu(id, r.right, r.top);
+  } else {
+    const cmd = TAB_COMMANDS.find((c) => c.shortcut && keyMatches(e, c.shortcut) && c.enabled(id));
+    if (cmd) { e.preventDefault(); cmd.run(id); }
   }
+}
+
+// ---- Tab commands: one table drives the keyboard bindings and the right-click menu ---------
+type Shortcut = { key: string; ctrl?: boolean; alt?: boolean; shift?: boolean };
+type TabCommand = { id: string; label: (id: string) => string; shortcut?: Shortcut; enabled: (id: string) => boolean; run: (id: string) => void };
+const KEY_NAMES: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', Delete: 'Del', Enter: 'Enter' };
+function keyMatches(e: KeyboardEvent, s: Shortcut): boolean {
+  return e.key.toLowerCase() === s.key.toLowerCase() && !!e.ctrlKey === !!s.ctrl && !!e.altKey === !!s.alt && !!e.shiftKey === !!s.shift;
+}
+/** Shown text in the platform's own notation (Windows style; this app ships for Windows). */
+function shortcutText(s: Shortcut): string {
+  return [s.ctrl ? 'Ctrl' : '', s.alt ? 'Alt' : '', s.shift ? 'Shift' : '', KEY_NAMES[s.key] ?? s.key.toUpperCase()].filter(Boolean).join('+');
+}
+/** The same binding in the ARIA aria-keyshortcuts form. */
+function shortcutAria(s: Shortcut): string {
+  return [s.ctrl ? 'Control' : '', s.alt ? 'Alt' : '', s.shift ? 'Shift' : '', s.key.length === 1 ? s.key.toUpperCase() : s.key].filter(Boolean).join('+');
+}
+const TAB_COMMANDS: TabCommand[] = [
+  { id: 'open', label: () => t('menu.open'), shortcut: { key: 'Enter' }, enabled: () => true, run: (id) => activate(id) },
+  { id: 'pin', label: (id) => (prefs.tabs.pinned.includes(id) ? t('tab.unpin') : t('tab.pin')), shortcut: { key: 'p', ctrl: true }, enabled: () => true, run: (id) => togglePin(id) },
+  { id: 'up', label: () => t('menu.up'), shortcut: { key: 'ArrowUp', alt: true }, enabled: () => true, run: (id) => moveTab(id, -1) },
+  { id: 'down', label: () => t('menu.down'), shortcut: { key: 'ArrowDown', alt: true }, enabled: () => true, run: (id) => moveTab(id, 1) },
+  { id: 'close', label: (id) => t('tab.close', { name: tabLabel(id) }), shortcut: { key: 'Delete' }, enabled: (id) => !prefs.tabs.pinned.includes(id), run: (id) => { closeTab(id); document.querySelector<HTMLElement>('[data-tab]')?.focus(); } },
+];
+function closeTabMenu(): void { document.getElementById('tab-menu')?.remove(); }
+function openTabMenu(id: string, x: number, y: number): void {
+  closeTabMenu();
+  const items = TAB_COMMANDS.filter((c) => c.enabled(id)).map((c) =>
+    h('button', { type: 'button', role: 'menuitem', class: 'menu__item', 'data-cmd': c.id, 'aria-keyshortcuts': c.shortcut ? shortcutAria(c.shortcut) : undefined,
+      onclick: () => { closeTabMenu(); c.run(id); } },
+      h('span', { class: 'menu__label' }, c.label(id)),
+      c.shortcut ? h('kbd', { class: 'menu__key', 'aria-hidden': 'true' }, shortcutText(c.shortcut)) : null));
+  const menu = h('div', { class: 'menu', id: 'tab-menu', role: 'menu', 'aria-label': tabLabel(id), style: `left:${Math.min(x, innerWidth - 260)}px;top:${Math.min(y, innerHeight - 260)}px`,
+    onkeydown: (e: KeyboardEvent) => {
+      const all = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
+      const i = all.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'Escape') { e.preventDefault(); closeTabMenu(); document.querySelector<HTMLElement>(`[data-tab="${id}"]`)?.focus(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus(); }
+    } }, ...items);
+  document.body.append(menu);
+  (menu.querySelector('[role=menuitem]') as HTMLElement | null)?.focus();
+  setTimeout(() => document.addEventListener('pointerdown', (e) => { if (!menu.contains(e.target as Node)) closeTabMenu(); }, { once: true }), 0);
 }
 
 // ---- Shared bits ---------------------------------------------------------------------------
