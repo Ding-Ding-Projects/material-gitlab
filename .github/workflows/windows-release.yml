@@ -56,6 +56,13 @@ jobs:
           "workflow_started=$startedText" >> $env:GITHUB_OUTPUT
           "workflow_start_ticks=$($start.UtcTicks)" >> $env:GITHUB_OUTPUT
 
+      - name: Check that the local release script parses
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/publish-local-release.ps1'), [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Host $_ }; throw 'scripts/publish-local-release.ps1 has syntax errors.' }
+
       - name: Build both Windows application installers and portable executables
         shell: pwsh
         run: |

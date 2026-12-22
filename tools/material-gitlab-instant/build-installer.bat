@@ -1,6 +1,10 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 set "ROOT=%~dp0"
+rem A local run ends by publishing a GitHub release (scripts\publish-local-release.ps1).
+rem --no-release or NO_RELEASE=1 skips it; GitHub Actions publishes its own and always skips it.
+for %%A in (%*) do if /I "%%~A"=="--no-release" set "NO_RELEASE=1"
+if /I "%GITHUB_ACTIONS%"=="true" set "NO_RELEASE=1"
 pushd "%ROOT%" >nul
 call "%ROOT%build.bat" /s
 if errorlevel 1 (
@@ -62,4 +66,10 @@ if errorlevel 1 (
 )
 echo [gitlab-instant] Installer ready under %ASSET_DIR% (unsigned; Windows may show an unknown-publisher warning).
 popd >nul
-exit /b 0
+if "%NO_RELEASE%"=="1" exit /b 0
+set "PORTABLE="
+for %%F in ("%ASSET_DIR%\..\Portable.exe") do if exist "%%~fF" set "PORTABLE=%%~fF"
+set "RELEASE_FILES='%SETUP%','%RELEASES%','%FULL_NUPKG%'"
+if defined PORTABLE set "RELEASE_FILES=%RELEASE_FILES%,'%PORTABLE%'"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& '%ROOT%..\..\scripts\publish-local-release.ps1' -App material-gitlab-instant -Files %RELEASE_FILES%"
+exit /b %errorlevel%

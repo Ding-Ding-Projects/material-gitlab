@@ -461,6 +461,16 @@ in that package's Squirrel output directory (`dist/squirrel-windows` for the Dep
 what [`windows-release.yml`](.github/workflows/windows-release.yml) runs on every push to `main`, so
 a local run reproduces the same artifacts CI publishes.
 
+**Local runs publish a release too.** When `gh` is installed and signed in, each local
+`build-installer.bat` ends by publishing a GitHub release tagged
+`local-<app>-<date>-<commit>` with the installer files, `Portable.exe` and `SHA256SUMS.txt`, then
+reads it back. It refuses, uploading nothing, when the tree has uncommitted changes, the commit is
+not pushed, the tag exists or a file is missing. Skip it with:
+
+```bat
+build-installer.bat /s --no-release
+```
+
 **Commands on PATH.** Installing either app (per user, no administrator prompt) adds one folder,
 `%LOCALAPPDATA%\MaterialGitLab\bin`, to your user PATH and puts a launcher there, so a new
 terminal can run:
