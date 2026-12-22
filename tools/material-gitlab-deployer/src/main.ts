@@ -6,9 +6,9 @@
 import { app, BrowserWindow, ipcMain, shell, dialog } from 'electron';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { HOST_ACTIONS, isHostAction, parseHealth, safeExternalUrl, type HostAction } from './core/actions';
 import { readSettings, validateSettings, writeSettings } from './core/envFile';
 import { isNewer, parseReleases, versionOf } from './core/releases';
@@ -91,9 +91,21 @@ function bundledHostDir(): string {
   return app.isPackaged ? join(process.resourcesPath, 'host') : resolve(__dirname, '..', '..', '..');
 }
 
-function workDir(): string {
+// The save folder (.env and compose files) can be moved in Settings. A small pointer file in the
+// profile folder records the choice; without it the default below is used.
+function defaultWorkDir(): string {
   const base = process.env.LOCALAPPDATA || app.getPath('userData');
   return join(base, 'MaterialGitLabHost');
+}
+const pointerPath = () => join(app.getPath('userData'), 'save-folder.json');
+let workDirCache: string | null = null;
+function workDir(): string {
+  if (workDirCache) return workDirCache;
+  try {
+    const chosen = JSON.parse(readFileSync(pointerPath(), 'utf8')).folder;
+    workDirCache = typeof chosen === 'string' && isAbsolute(chosen) && existsSync(chosen) ? chosen : defaultWorkDir();
+  } catch { workDirCache = defaultWorkDir(); }
+  return workDirCache;
 }
 
 async function syncHostFiles(): Promise<string> {
@@ -122,6 +134,8 @@ function runHost(window: BrowserWindow, action: HostAction, consent: boolean): P
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       MATERIAL_GITLAB_HOST_ROOT: root,
+      // Pinned to the original folder's name, so volumes survive a save-folder move.
+      MATERIAL_GITLAB_PROJECT: 'materialgitlabhost',
       MATERIAL_GITLAB_NO_BROWSER: '1',
       SILENT: consent ? '' : '1',
     };
@@ -336,6 +350,53 @@ function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (!safe) return false;
     void shell.openExternal(safe);
     return true;
+  });
+
+  // ---- Save folder choice --------------------------------------------------------------------
+  ipcMain.handle('folder:info', () => ({ current: workDir(), default: defaultWorkDir(), profile: app.getPath('userData') }));
+  ipcMain.handle('folder:pick', async () => {
+    const window = getWindow();
+    const result = window ? await dialog.showOpenDialog(window, { properties: ['openDirectory', 'createDirectory'] }) : { canceled: true, filePaths: [] };
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
+  ipcMain.handle('folder:move', async (_event, target: unknown, mode: unknown) => {
+    if (running) return { ok: false, error: 'busy' };
+    const to = typeof target === 'string' && target ? resolve(target) : defaultWorkDir();
+    const from = workDir();
+    if (!isAbsolute(to)) return { ok: false, error: 'not-absolute' };
+    if (to === from) return { ok: false, error: 'same' };
+    const inside = (a: string, b: string) => { const r = relative(b, a); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
+    if (inside(to, from) || inside(from, to)) return { ok: false, error: 'nested' };
+    if (app.isPackaged && inside(to, dirname(process.execPath))) return { ok: false, error: 'install-folder' };
+    try {
+      await mkdir(to, { recursive: true });
+      const probe = join(to, '.material-gitlab-write-test');
+      await writeFile(probe, 'ok'); await rm(probe, { force: true });
+      if (readdirSync(to).some((f) => !f.startsWith('.')) && !existsSync(join(to, 'docker-compose.yml'))) return { ok: false, error: 'not-empty' };
+      const window = getWindow();
+      if (mode !== 'fresh' && existsSync(from)) {
+        const files: string[] = [];
+        const walk = (dir: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else files.push(p); } };
+        walk(from);
+        let done = 0;
+        for (const f of files) {
+          const dest = join(to, relative(from, f));
+          await mkdir(dirname(dest), { recursive: true });
+          await cp(f, dest);
+          done += 1;
+          window?.webContents.send('folder:progress', { done, total: files.length });
+        }
+        // Verify every file arrived with the same size before switching.
+        for (const f of files) if (statSync(join(to, relative(from, f))).size !== statSync(f).size) return { ok: false, error: 'verify' };
+      }
+      if (to === defaultWorkDir()) await rm(pointerPath(), { force: true });
+      else { await mkdir(app.getPath('userData'), { recursive: true }); await writeFile(pointerPath(), JSON.stringify({ folder: to }), 'utf8'); }
+      workDirCache = to;
+      // The old folder stays until the person removes it.
+      return { ok: true, folder: to, old: from };
+    } catch (error) {
+      return { ok: false, error: 'io', detail: String((error as Error).message).slice(0, 200) };
+    }
   });
 
   ipcMain.handle('open:workdir', () => shell.openPath(workDir()));

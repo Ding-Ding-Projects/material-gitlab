@@ -169,3 +169,14 @@ test('Tools tab carries the Base64 toolkit with text, file and data: URL modes',
   assert.ok(html.indexOf('base64.js') < html.indexOf('app.js'));
   await readFile(new URL('../dist/renderer/base64.js', import.meta.url), 'utf8');
 });
+
+test('save folder can be chosen, copied with a check, reset, and GitLab volumes stay put', async () => {
+  const src = await app();
+  assert.match(src, /page\.append\(renderFolderBlock\(\)\);/);
+  const main = await readFile(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /ipcMain\.handle\('folder:move'/);
+  assert.match(main, /return \{ ok: false, error: 'verify' \}/);
+  assert.match(main, /MATERIAL_GITLAB_PROJECT: 'materialgitlabhost'/);
+  const ps = await readFile(new URL('../../../deploy/windows/host.ps1', import.meta.url), 'utf8');
+  assert.match(ps, /'--project-name', \$Project/);
+});

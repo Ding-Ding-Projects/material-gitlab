@@ -5,7 +5,10 @@
 # Docker Desktop's own Linux disk, where those permissions work. Compose merges volumes by
 # container path, so each entry below replaces the matching bind mount instead of adding one.
 #
-# Back the data up with:   docker run --rm -v material-gitlab-data:/d -v "%CD%":/out alpine tar czf /out/gitlab-data.tgz -C /d .
+# Docker prefixes each volume with the compose project name: materialgitlabhost_ for the Host
+# app, or the folder name when host.bat runs from a clone. List them with: docker volume ls
+# Back the data up with (Host app):
+#   docker run --rm -v materialgitlabhost_material-gitlab-data:/d -v "%CD%":/out alpine tar czf /out/gitlab-data.tgz -C /d .
 
 services:
   gitlab:

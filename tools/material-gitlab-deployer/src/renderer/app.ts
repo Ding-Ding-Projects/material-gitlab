@@ -9,6 +9,10 @@ interface HostApi {
   writeSettings(value: HostSettings): Promise<{ ok: boolean; errors?: string[] }>;
   openExternal(url: string): Promise<boolean>;
   openWorkDir(): Promise<string>;
+  folderInfo(): Promise<{ current: string; default: string; profile: string }>;
+  pickFolder(): Promise<string | null>;
+  moveFolder(target: string | null, mode: 'move' | 'fresh'): Promise<{ ok: boolean; error?: string; folder?: string; old?: string }>;
+  onFolderProgress(cb: (p: unknown) => void): () => void;
   exportLog(text: string): Promise<boolean>;
   checkUpdate(): Promise<UpdateState>;
   building(): Promise<Building>;
@@ -221,6 +225,24 @@ const S: Record<string, Entry> = {
   'dm.settings': ['Open Actions settings', 'Open settings', '打開 Actions 設定', '開設定'],
   'dm.billing': ['Open billing', 'Billing', '打開帳單', '帳單'],
   'dm.dismiss': ['Dismiss', 'Dismiss', '關閉', '閂咗佢'],
+  'folder.title': ['Where Host keeps its files', 'Folders', 'Host 檔案放喺邊', '資料夾'],
+  'folder.save': ['Save folder (.env and compose files)', 'Save folder', '儲存資料夾（.env 同 compose 檔）', '儲存資料夾'],
+  'folder.profile': ['Profile folder (window settings)', 'Profile folder', '設定檔資料夾（視窗設定）', '設定檔資料夾'],
+  'folder.default': ['Default: {dir}', 'Default: {dir}', '預設：{dir}', '預設：{dir}'],
+  'folder.data': ['GitLab\'s own data stays in Docker volumes and is not moved.', 'GitLab data stays in Docker volumes.', 'GitLab 自己嘅資料留喺 Docker volume，唔會搬。', 'GitLab 資料留喺 Docker。'],
+  'folder.change': ['Choose another folder', 'Change', '揀第二個資料夾', '轉'],
+  'folder.reset': ['Back to the default folder', 'Reset', '返去預設資料夾', '重設'],
+  'folder.how': ['Copy my current files there (keeps the old folder until you delete it)', 'Copy my files', '將而家啲檔案複製過去（舊資料夾會保留）', '複製過去'],
+  'folder.fresh': ['Start fresh there', 'Start fresh', '喺嗰度重新開始', '重新開始'],
+  'folder.moving': ['Copying {done} of {total} files…', 'Copying {done}/{total}…', '複製緊 {done}/{total} 個檔…', '複製緊 {done}/{total}…'],
+  'folder.done': ['Now using {dir}. The old folder {old} is still there; you can delete it.', 'Now using {dir}. Old one kept.', '而家用緊 {dir}。舊資料夾 {old} 仲喺度，可以自己刪。', '轉咗去 {dir}。'],
+  'folder.err.busy': ['Wait for the running action to finish first.', 'Wait for the current action.', '等而家個動作做完先。', '等陣先。'],
+  'folder.err.same': ['That is already the save folder.', 'Already using it.', '已經係呢個資料夾。', '一樣嘅。'],
+  'folder.err.nested': ['Pick a folder that is not inside, or around, the current one.', 'Not inside the current one.', '唔可以揀而家資料夾裏面或者外面包住佢嘅位置。', '唔好揀裏面。'],
+  'folder.err.install-folder': ['Pick a folder outside the app\'s install folder, which updates replace.', 'Not the install folder.', '唔可以揀 app 安裝資料夾，更新會覆蓋。', '唔好揀安裝資料夾。'],
+  'folder.err.not-empty': ['That folder has other files in it. Pick an empty folder.', 'Pick an empty folder.', '嗰個資料夾有其他檔案，揀個空嘅。', '揀個空嘅。'],
+  'folder.err.verify': ['The copy did not check out, so nothing was switched.', 'Copy check failed; nothing switched.', '複製驗證唔通過，所以冇轉。', '驗證失敗，冇轉。'],
+  'folder.err.io': ['That folder could not be written to.', 'Cannot write there.', '嗰個資料夾寫唔到。', '寫唔到。'],
   'tab.faq': ['Questions', 'FAQ', '常見問題', '常見問題'],
   'faq.title': ['Frequently asked questions', 'Quick answers', '常見問題', '快問快答'],
   'faq.missing': ['The questions were not included in this build.', 'No questions in this build.', '呢個版本冇包問題。', '呢版冇問題喎。'],
@@ -1024,6 +1046,36 @@ async function pollBuilding(): Promise<void> {
   if (prefs.tabs.active === 'overview') render();
 }
 
+// ---- Save folder choice ----------------------------------------------------------------------
+const folder = { info: null as null | { current: string; default: string; profile: string }, mode: 'move' as 'move' | 'fresh', progress: '', note: '', bad: false };
+async function moveFolderTo(target: string | null): Promise<void> {
+  const off = host.onFolderProgress((p) => { const q = p as { done: number; total: number }; folder.progress = t('folder.moving', q); render(); });
+  const r = await host.moveFolder(target, folder.mode);
+  off(); folder.progress = '';
+  folder.bad = !r.ok;
+  folder.note = r.ok ? t('folder.done', { dir: r.folder ?? '', old: r.old ?? '' }) : t(`folder.err.${r.error ?? 'io'}`);
+  playCue(r.ok ? 'ok' : 'invalid');
+  folder.info = await host.folderInfo();
+  await refreshInfo();
+  render();
+}
+function renderFolderBlock(): HTMLElement {
+  if (!folder.info) void host.folderInfo().then((i) => { folder.info = i; render(); });
+  const i = folder.info;
+  return h('div', { class: 'field folders', id: 'folder-choice' },
+    h('h2', {}, t('folder.title')),
+    h('p', {}, h('strong', {}, t('folder.save')), h('br', {}), h('code', {}, i?.current ?? '…')),
+    i && i.current !== i.default ? h('p', { class: 'muted small' }, t('folder.default', { dir: i.default })) : null,
+    segmented(t('folder.change'), folder.mode, [['move', t('folder.how')], ['fresh', t('folder.fresh')]], (v) => { folder.mode = v as 'move' | 'fresh'; render(); }, 'folder-mode'),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'tonal-btn', id: 'folder-change', disabled: !!folder.progress, onclick: async () => { const dir = await host.pickFolder(); if (dir) await moveFolderTo(dir); } }, t('folder.change')),
+      i && i.current !== i.default ? h('button', { type: 'button', class: 'text-btn', disabled: !!folder.progress, onclick: () => moveFolderTo(null) }, t('folder.reset')) : null),
+    folder.progress ? h('p', { role: 'status' }, folder.progress) : null,
+    folder.note ? h('p', { class: folder.bad ? 'error' : 'muted', role: folder.bad ? 'alert' : 'status' }, folder.note) : null,
+    h('p', { class: 'muted small' }, t('folder.data')),
+    h('p', {}, h('strong', {}, t('folder.profile')), h('br', {}), h('code', {}, i?.profile ?? '…')));
+}
+
 // ---- Quick add: the address can be set right where the window says it is missing ------------
 let quickHost = '';
 let quickBad = false;
@@ -1426,6 +1478,7 @@ function renderHostSettings(): HTMLElement {
     h('button', { type: 'button', class: 'text-btn', onclick: () => host.openWorkDir() }, t('set.openFolder')),
   ));
   page.append(form);
+  page.append(renderFolderBlock());
   return page;
 }
 

@@ -26,7 +26,10 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 # app updates. It points the script there explicitly.
 if ($env:MATERIAL_GITLAB_HOST_ROOT -and (Test-Path -LiteralPath $env:MATERIAL_GITLAB_HOST_ROOT)) { $Root = (Resolve-Path $env:MATERIAL_GITLAB_HOST_ROOT).Path }
 $EnvFile = Join-Path $Root '.env'
-$Compose = @('compose', '-f', (Join-Path $Root 'docker-compose.yml'), '-f', (Join-Path $PSScriptRoot 'docker-compose.windows.yml'), '--project-directory', $Root)
+# The compose project name decides the named volumes' prefix. The Host app pins it so its save
+# folder can move without leaving the GitLab data behind; otherwise it is the folder's name.
+$Project = if ($env:MATERIAL_GITLAB_PROJECT) { $env:MATERIAL_GITLAB_PROJECT } else { (Split-Path -Leaf $Root).ToLowerInvariant() -replace '[^a-z0-9_-]', '' }
+$Compose = @('compose', '-f', (Join-Path $Root 'docker-compose.yml'), '-f', (Join-Path $PSScriptRoot 'docker-compose.windows.yml'), '--project-directory', $Root, '--project-name', $Project)
 $Repo = 'Ding-Ding-Projects/material-gitlab'
 
 function Say($msg) { Write-Host "  $msg" }
