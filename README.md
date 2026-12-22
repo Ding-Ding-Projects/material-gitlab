@@ -614,6 +614,15 @@ demo values. SHA-256 `f4e09b904a8a57c037908c19ba85fe4bbde5ce54b34ba94730786bd82a
 cd tools/material-gitlab-deployer && npm run build && scripts/recording/record.sh ../../site/evidence/host-recording-2026-12-22.mp4
 ```
 
+### GitLab Instant, recorded
+
+[![GitLab Instant in its light Material 3 theme: the Connect page with the address field and the Open GitLab button. Select to play the 22-second recording.](site/evidence/instant-recording-2026-12-22-poster.png)](site/evidence/instant-recording-2026-12-22.mp4)
+
+A 22-second recording of the built Instant window, taken the same way by
+`tools/material-gitlab-instant/scripts/recording/record.sh`: check readiness, open GitLab, then the
+Deployment plan, Activity, Documentation and Questions pages, and the Classic look switched on and
+off. The readiness answers are fixed demo values. SHA-256 `fdee7f9bc37ff261f06f17f6fba70cef6ab6f0e0b2326f9b9186b738242caa2d`.
+
 
 Captures below are real, taken from the **built** site artifact rather than the source tree, on a
 hidden Windows desktop with an isolated guest browser profile and a background capture by window
