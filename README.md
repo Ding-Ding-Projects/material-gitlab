@@ -507,6 +507,10 @@ npm run build      # production build into site/dist; also runs the site's own c
 npm run preview
 ```
 
+The site has a **Classic look** button in its header. It turns off every Material style and animation
+and shows plain browser controls instead, so the page uses less memory. Every section and tool stays.
+The choice is remembered in the browser. Host and Instant have the same switch in their settings.
+
 ---
 
 ## 5. Design parity
